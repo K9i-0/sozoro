@@ -751,7 +751,7 @@ export async function handleStart(
     );
 
     // Load saved session name from CLI storage (for resumed sessions)
-    void loadAndSetSessionName(
+    void server.finishBeforeRestart(loadAndSetSessionName(
       createdSession,
       provider,
       projectPath,
@@ -829,7 +829,7 @@ export async function handleStart(
       }
       if (msg.initialPrompt?.trim()) {
         const initialPrompt = msg.initialPrompt;
-        void (internal.rawInitialPrompt
+        void server.finishBeforeRestart((internal.rawInitialPrompt
           ? Promise.resolve({ text: initialPrompt, skills: [] })
           : prepareInitialPrompt(
               server,
@@ -853,7 +853,7 @@ export async function handleStart(
               ws,
               true,
             ),
-          )
+          ))
           .catch((error) => {
             server.send(ws, { type: "error", sessionId, message: `Failed to send initial project request: ${(error as Error).message}` });
           });
@@ -862,7 +862,7 @@ export async function handleStart(
       if (createdSession && !createdSession.gitBranch) {
         sendTip(server, ws, sessionId, "git_not_available", createdSession);
       }
-    });
+    }));
     return sessionId;
   } catch (err) {
     console.error(`[ws] Failed to start session:`, err);

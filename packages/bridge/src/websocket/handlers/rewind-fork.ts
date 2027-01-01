@@ -89,14 +89,14 @@ export async function handleRewind(
     return;
   }
   if (session.provider === "codex") {
-    rewindCodexConversation(server, ws, msg.sessionId, msg.targetUuid, msg.mode)
+    await rewindCodexConversation(server, ws, msg.sessionId, msg.targetUuid, msg.mode)
       .catch(handleError);
     return;
   }
 
   if (msg.mode === "code") {
     // Code-only rewind: rewind files without restarting the conversation
-    server.sessionManager
+    await server.sessionManager
       .rewindFiles(msg.sessionId, msg.targetUuid)
       .then((result) => {
         if (result.canRewind) {
@@ -156,7 +156,7 @@ export async function handleRewind(
     }
   } else {
     // Both: rewind files first, then rewind conversation
-    server.sessionManager
+    await server.sessionManager
       .rewindFiles(msg.sessionId, msg.targetUuid)
       .then((result) => {
         if (!result.canRewind) {
@@ -220,7 +220,7 @@ export async function handleFork(
       : forkSource?.provider === "claude"
         ? forkClaudeSession(server, ws, msg.sessionId, msg.targetUuid ?? "")
         : forkCodexSession(server, ws, msg.sessionId, msg.targetUuid ?? "");
-  fork.catch((err) => {
+  await fork.catch((err) => {
     const errMsg = err instanceof Error ? err.message : String(err);
     server.send(ws, {
       type: "error",

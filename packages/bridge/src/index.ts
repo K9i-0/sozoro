@@ -41,6 +41,7 @@ import { scanPastTokenUsage } from "./token-usage-import.js";
 import { runDoctor } from "./doctor.js";
 import { getCachedToolsReport } from "./tools.js";
 import { handleAdminRequest, isSafeMode } from "./admin-api.js";
+import { IdleRestart, NO_WORK } from "./idle-restart.js";
 import { guardRequestListener } from "./http-guard.js";
 import {
   applyBridgeConfig,
@@ -268,6 +269,7 @@ export async function startServer() {
 
   const startedAt = Date.now();
   let wsServer: BridgeWebSocketServer | null = null;
+  let idleRestart: IdleRestart | undefined;
 
   function applyLiveConfig(saved: BridgeSettings): void {
     const keys = applyLiveBridgeSettings(appliedConfig, saved, (change) =>
@@ -333,6 +335,7 @@ export async function startServer() {
         }),
         applyLiveConfig,
         restart: () => void shutdown(),
+        idleRestart,
       })
     ) {
       return;
@@ -510,11 +513,16 @@ export async function startServer() {
     ),
   });
 
+  idleRestart = new IdleRestart(
+    () => wsServer?.countWork() ?? NO_WORK,
+    () => void shutdown(),
+  );
   const openSessions = OpenSessions.forPort(PORT);
   let shuttingDown = false;
   async function shutdown() {
     if (shuttingDown) return;
     shuttingDown = true;
+    idleRestart?.cancel();
     console.log("\n[bridge] Shutting down gracefully...");
     if (wsServer) {
       if (wsServer.onSessionListChanged) openSessions.save(wsServer.sessionManager);

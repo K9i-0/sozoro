@@ -322,7 +322,7 @@ export async function handleSetPermissionMode(
       };
     }
 
-    getCodexThreadHistory(server, threadId, effectiveProjectPath)
+    await getCodexThreadHistory(server, threadId, effectiveProjectPath)
       .then(async (pastMessages) => {
         const preparedWorktree = worktreeOpts?.useWorktree && !worktreeOpts.existingWorktreePath
           ? await server.sessionManager.prepareWorktree(effectiveProjectPath, worktreeOpts)
@@ -419,7 +419,7 @@ export async function handleSetPermissionMode(
   if (isAcpProcess(session.process)) {
     const acp = session.process;
     const before = acp.permissionMode;
-    acp.setPermissionMode(msg.mode).catch((err) => {
+    await acp.setPermissionMode(msg.mode).catch((err) => {
       // Modes differ per account: auto needs the OS terminal sandbox.
       const changed = acp.permissionMode !== before;
       const nowIn = `The session is now in ${acp.permissionMode ?? "an unknown"} mode.`;
@@ -443,7 +443,7 @@ export async function handleSetPermissionMode(
     });
     return;
   }
-  (session.process as SdkProcess)
+  await (session.process as SdkProcess)
     .setPermissionMode(msg.mode)
     .catch((err) => {
       if (
@@ -740,7 +740,7 @@ export async function handleSetSandboxMode(
     worktreeOpts = { existingWorktreePath: worktreePath, worktreeBranch };
   }
 
-  getCodexThreadHistory(server, threadId, effectiveProjectPath)
+  await getCodexThreadHistory(server, threadId, effectiveProjectPath)
     .then(async (pastMessages) => {
       const preparedWorktree = worktreeOpts?.useWorktree && !worktreeOpts.existingWorktreePath
         ? await server.sessionManager.prepareWorktree(effectiveProjectPath, worktreeOpts)

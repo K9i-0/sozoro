@@ -402,7 +402,7 @@ export class BotOperations {
     this.store.operations.push(op);
     delete op.expiresAt;
     this.update(bot, op, "starting");
-    void this.perform(bot, op).catch(error => this.fail(bot, op, error));
+    this.run(bot, op);
     return { operation: op, executed: true, reconnected: op.reconnected };
   }
 
@@ -477,7 +477,7 @@ export class BotOperations {
     // an await, a dispatch, or any other externally observable action.
     delete op.expiresAt;
     this.update(bot, op, "starting");
-    void this.perform(bot, op).catch(error => this.fail(bot, op, error));
+    this.run(bot, op);
     return op;
   }
 
@@ -572,6 +572,20 @@ export class BotOperations {
     if (session.process instanceof SdkProcess && (settings?.claude?.permissionMode || "auto") === "auto") {
       await settleClaudeAutoMode(session.process);
     }
+  }
+
+  private running = 0;
+
+  /** Operations that are being carried out, e.g. a worktree is created. */
+  get runningCount(): number {
+    return this.running;
+  }
+
+  private run(bot: BotRecord, op: BotOperation): void {
+    this.running++;
+    void this.perform(bot, op)
+      .catch(error => this.fail(bot, op, error))
+      .finally(() => { this.running--; });
   }
 
   private async perform(bot: BotRecord, op: BotOperation): Promise<void> {

@@ -1,3 +1,4 @@
+import type { BridgeWork } from "./idle-restart.js";
 import type { TokenUsageStore } from "./token-usage-store.js";
 import { keepAttachmentBlock, type AttachmentStore } from "./attachment-store.js";
 import { questionOnlyServer, withAsyncQuestion } from "./async-question.js";
@@ -2049,6 +2050,45 @@ export class SessionManager {
     if (this.isUsageLimited(session.id)) return false;
     if (this.sessionDeliveryBlocked?.(session.id)) return false;
     return this.isReadyForNewTurn(session);
+  }
+
+  /** What a restart of the Bridge would interrupt in the sessions. */
+  countWork(): Omit<BridgeWork, "requests" | "bots" | "terminals"> {
+    const counts = { working: 0, waitingForUser: 0, pendingMessages: 0, backgroundTasks: 0, wakeUps: 0 };
+    for (const session of this.sessions.values()) {
+      if (
+        session.status === "waiting_approval" ||
+        session.process.getPendingPermissions().length > 0
+      ) {
+        counts.waitingForUser++;
+      } else if (
+        session.status !== "idle" ||
+        this.hasPendingMessages(session.id) ||
+        // Codex starts the next turn of a goal by itself.
+        (session.codexGoal?.status === "active" && session.process.isRunning)
+      ) {
+        counts.working++;
+      } else if (
+        session.queuedInput ||
+        this.userInputsInFlight.has(session.id) ||
+        // Accepted, but not yet taken by Claude Code.
+        (session.process instanceof SdkProcess &&
+          (session.process.hasInputQueue || session.process.hasPendingSteer)) ||
+        this.workers.waiting(session.id) ||
+        this.messenger?.hasPendingExchange(session.id) ||
+        // Goes on by itself when the usage limit is over.
+        (session.process instanceof CodexProcess &&
+          session.process.getRecoveryState().phase === "waiting")
+      ) {
+        counts.pendingMessages++;
+      } else if (session.backgroundTasks?.length && session.process.isRunning) {
+        // The list stays when the process ends, but its tasks do not.
+        counts.backgroundTasks++;
+      } else if (session.process instanceof SdkProcess && session.process.waitsForWakeUp) {
+        counts.wakeUps++;
+      }
+    }
+    return counts;
   }
 
   canCloseCompletedWorker(id: string, seq: number): boolean {

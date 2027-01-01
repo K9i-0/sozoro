@@ -1,3 +1,4 @@
+import type { BridgeWork } from "./idle-restart.js";
 import { AttachmentStore } from "./attachment-store.js";
 import { envFlagDefaultOn } from "./bridge-config.js";
 import { renameStoredCopilotSession } from "./copilot-sessions.js";
@@ -520,6 +521,66 @@ interface DeltaTextChunk {
   charCount: number;
 }
 
+/**
+ * Requests that a restart does not wait for. Every other one counts as work, so that a
+ * new request that changes something cannot be forgotten.
+ */
+const NOT_COUNTED_AS_WORK: ReadonlySet<ClientMessage["type"]> = new Set([
+  // Counted by its session, and by the list of resumed sessions.
+  "input",
+  "resume_session",
+  // These only read.
+  "get_antigravity_catalog",
+  "get_antigravity_permissions",
+  "get_claude_project_trust",
+  "get_debug_bundle",
+  "get_diff",
+  "get_diff_image",
+  "get_goal",
+  "get_history",
+  "get_history_delta",
+  "get_message_images",
+  "get_pins",
+  "get_prompt_history_backup_info",
+  "get_provider_catalog",
+  "get_recording",
+  "get_session_context",
+  "get_session_transcript",
+  "get_shared_state",
+  "get_subagent_transcript",
+  "get_token_usage",
+  "get_usage",
+  "get_worker_policy",
+  "git_branches",
+  "git_commit_diff",
+  "git_log",
+  "git_remote_status",
+  "git_status",
+  "github_item",
+  "github_list",
+  "github_run",
+  "github_runs",
+  "list_ai_settings",
+  "list_directory",
+  "list_files",
+  "list_gallery",
+  "list_project_history",
+  "list_projects",
+  "list_recent_sessions",
+  "list_recordings",
+  "list_sessions",
+  "list_windows",
+  "list_worktrees",
+  "read_file",
+  "read_file_for_edit",
+  "read_media_file",
+  "read_model_file",
+  "refresh_branch",
+  "resolve_session_link",
+  "rewind_dry_run",
+  "sync_file_index",
+]);
+
 export class BridgeWebSocketServer {
 
   private wss: WebSocketServer;
@@ -707,6 +768,7 @@ export class BridgeWebSocketServer {
     Map<string, InputClientMessage[]>
   >();
   private resumeOperations = new Map<string, ResumeOperation>();
+  private unfinishedRequests = 0;
 
   constructor(options: BridgeServerOptions) {
     const { detectAcpProvider, detectAntigravity } = options;
@@ -1544,6 +1606,30 @@ export class BridgeWebSocketServer {
     this.unauthorizedWss.close();
   }
 
+  /** What a restart would interrupt. */
+  countWork(): BridgeWork {
+    const shells = this.terminalManager.liveCountsByCwd().values();
+    return {
+      ...this.sessionManager.countWork(),
+      requests:
+        this.unfinishedRequests +
+        [...this.resumeOperations.values()].filter((op) => !op.completed).length +
+        (this.uploadStore?.activeCount ?? 0),
+      bots: this.bots.workCount,
+      terminals: [...shells].reduce((sum, count) => sum + count, 0),
+    };
+  }
+
+  /** Counts the work in {@link countWork} until it has ended. */
+  async finishBeforeRestart<T>(work: Promise<T>): Promise<T> {
+    this.unfinishedRequests++;
+    try {
+      return await work;
+    } finally {
+      this.unfinishedRequests--;
+    }
+  }
+
   /** Return session count for /health endpoint. */
   get sessionCount(): number {
     return this.sessionManager.list().length;
@@ -1629,7 +1715,11 @@ export class BridgeWebSocketServer {
       }
 
       console.log(`[ws] Received: ${msg.type}`);
-      this.handleClientMessage(msg, ws).catch((err: unknown) => {
+      const handled = this.handleClientMessage(msg, ws);
+      (NOT_COUNTED_AS_WORK.has(msg.type)
+        ? handled
+        : this.finishBeforeRestart(handled)
+      ).catch((err: unknown) => {
         this.reportClientMessageFailure(ws, msg, err);
       });
     });

@@ -151,6 +151,8 @@ export class BotService {
   private turns = new Map<BotRecord, Turn>();
   private runner: WatchRunner;
   private scheduleRunner: ScheduleRunner;
+  /** Commands that a restart would stop halfway, see {@link counted}. */
+  private commandsRunning = 0;
   private timer?: NodeJS.Timeout;
   private active = false;
   private tickCount = 0;
@@ -218,6 +220,25 @@ export class BotService {
   inCall(sessionId: string): boolean {
     return [...this.calls.values()].some(call => call.includes(sessionId));
   }
+
+  /** Bots that are answering or in a call, and their running scripts. */
+  get workCount(): number {
+    const queued = [...this.queues].filter(([, turns]) => turns.length > 0);
+    const busy = new Set([...this.turns.keys(), ...queued.map(([bot]) => bot)].map(bot => bot.id));
+    for (const id of this.calls.keys()) busy.add(id);
+    return busy.size + this.runner.runningCount + this.scheduleRunner.runningCount +
+      this.operations.runningCount + this.commandsRunning;
+  }
+
+  private async counted<T>(command: () => Promise<T>): Promise<T> {
+    this.commandsRunning++;
+    try {
+      return await command();
+    } finally {
+      this.commandsRunning--;
+    }
+  }
+
   get callsEnabled() { return this.active && process.env.BRIDGE_BOT_CALLS === "1"; }
   get capabilities(): string[] {
     return this.active ? [
@@ -730,7 +751,7 @@ export class BotService {
     }
     if (cmd.op === "setWorkerDefaults") {
       requireBot(this.active || this.server.workerStore, "disabled");
-      return this.setWorkerDefaults(cmd.workerDefaults, cmd.confirmFullAccess);
+      return this.counted(() => this.setWorkerDefaults(cmd.workerDefaults, cmd.confirmFullAccess));
     }
     requireBot(this.active, "disabled");
     this.reconcileScope();
@@ -758,7 +779,7 @@ export class BotService {
         return icon ? { kind: icon.kind, data: icon.bytes.toString("base64") } : {};
       }
       case "create":
-      case "update": return this.edit(cmd);
+      case "update": return this.counted(() => this.edit(cmd));
     }
     const bot = this.store.bot(cmd.botId);
     switch (cmd.op) {
@@ -926,7 +947,7 @@ export class BotService {
         (this.summaries.get(bot.id) ?? this.agents.get(bot.id))?.stop();
         return {};
       case "dryRunSchedule":
-        return await this.dryRunSchedule(bot, cmd) as unknown as Record<string, unknown>;
+        return await this.counted(() => this.dryRunSchedule(bot, cmd)) as unknown as Record<string, unknown>;
       case "propose":
         requireBot(cmd.action.kind !== "project", "invalid_arguments");
         return { operation: this.operationView(this.operations.propose(bot, cmd.action), bot) };
@@ -1032,9 +1053,10 @@ export class BotService {
       (op.expiresAt ?? 0) > Date.now(), "proposal_unavailable");
     op.status = "starting";
     this.changed(bot);
+    const { action } = op;
     try {
-      await this.projects.apply(bot, op.action, () => this.current(bot) && op.status === "starting" &&
-        (op.expiresAt ?? 0) > Date.now());
+      await this.counted(() => this.projects.apply(bot, action, () => this.current(bot) && op.status === "starting" &&
+        (op.expiresAt ?? 0) > Date.now()));
       op.status = "done";
     } catch (error) {
       op.status = "failure";

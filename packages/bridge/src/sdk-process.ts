@@ -634,6 +634,24 @@ function isClaudeSystemInjectedUserText(text: string): boolean {
     normalized.startsWith("Base directory for this skill:")
   );
 }
+
+/** After its time, a wake-up that did not start a turn is no longer waited for. */
+const WAKE_UP_GRACE_MS = 60_000;
+/** The longest delay that ScheduleWakeup accepts. */
+const MAX_WAKE_UP_DELAY_MS = 60 * 60_000;
+
+/** The one-time entries of `session_crons` in the input of a Stop hook. */
+function oneTimeWakeUps(input: unknown): number[] {
+  const crons = (input as { session_crons?: unknown } | null)?.session_crons;
+  if (!Array.isArray(crons)) return [];
+  return crons
+    .filter((cron) => cron?.recurring === false)
+    // `next_fire_at` is not in the types of the SDK. Without it, assume the
+    // longest delay, so that a canceled wake-up does not count forever.
+    .map(({ next_fire_at: fireAt }) =>
+      typeof fireAt === "number" ? fireAt : Date.now() + MAX_WAKE_UP_DELAY_MS);
+}
+
 /**
  * Map the SDK's background_tasks_changed payload (REPLACE semantics) to the
  * client shape. Ambient tasks are not activity, so they are left out.
@@ -1286,6 +1304,17 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
   get backgroundTasks(): BackgroundTaskInfo[] {
     return this._backgroundTasks;
   }
+  /** Times of the one-time wake-ups that the last Stop hook reported. */
+  private wakeUps: number[] = [];
+  /**
+   * Whether Claude starts a turn later by itself (a self-paced `/loop`).
+   * Only one-time wake-ups count: Claude Code loses a pending one when the
+   * conversation is resumed in a new process, but continues recurring ones.
+   */
+  get waitsForWakeUp(): boolean {
+    const now = Date.now();
+    return this.isRunning && this.wakeUps.some((fireAt) => fireAt > now - WAKE_UP_GRACE_MS);
+  }
   private taskProgressById = new Map<
     string,
     { summary?: string; lastToolName?: string }
@@ -1470,6 +1499,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     this.resetLiveActivity(false);
     this.pendingRecapCommand = false;
     this.setBackgroundTasks([]);
+    this.wakeUps = [];
     this.lastCumulativeCostUsd = null;
     this.costBaselinePending = Boolean(options?.sessionId || options?.continueMode);
     this.recordedUsage = this.costBaselinePending ? undefined : NO_USAGE;
@@ -1582,6 +1612,12 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
           PostToolUse: [{
             hooks: [async (input) => {
               this.handlePostToolUseHook(input);
+              return { continue: true };
+            }],
+          }],
+          Stop: [{
+            hooks: [async (input) => {
+              this.wakeUps = oneTimeWakeUps(input);
               return { continue: true };
             }],
           }],

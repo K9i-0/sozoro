@@ -1127,6 +1127,60 @@ describe("SessionManager codex path", () => {
       },
     );
 
+    it("counts what a restart would interrupt", () => {
+      const id = manager.create("/tmp/work", undefined, undefined, undefined, "codex");
+      const proc = codexInstances[0];
+      const session = manager.get(id)!;
+      const none = { working: 0, waitingForUser: 0, pendingMessages: 0, backgroundTasks: 0, wakeUps: 0 };
+      const counts = () => manager.countWork();
+      proc.isRunning = true;
+      proc.emit("status", "running");
+      expect(counts()).toEqual({ ...none, working: 1 });
+      proc.emit("status", "compacting");
+      expect(counts()).toEqual({ ...none, working: 1 });
+      proc.emit("status", "waiting_approval");
+      expect(counts()).toEqual({ ...none, waitingForUser: 1 });
+      proc.emit("status", "idle");
+      expect(counts()).toEqual(none);
+      proc.getPendingPermissions.mockReturnValue([{ toolName: "AskUserQuestion" }]);
+      expect(counts()).toEqual({ ...none, waitingForUser: 1 });
+      proc.getPendingPermissions.mockReturnValue([]);
+      session.backgroundTasks = [{} as never];
+      expect(counts()).toEqual({ ...none, backgroundTasks: 1 });
+      proc.isRunning = false;
+      expect(counts()).toEqual(none);
+      proc.isRunning = true;
+      session.backgroundTasks = [];
+      session.queuedInput = { itemId: "next", text: "wait", createdAt: new Date().toISOString() };
+      expect(counts()).toEqual({ ...none, pendingMessages: 1 });
+      session.queuedInput = undefined;
+      proc.getRecoveryState.mockReturnValue({ phase: "waiting" });
+      expect(counts()).toEqual({ ...none, pendingMessages: 1 });
+      proc.getRecoveryState.mockReturnValue({ phase: "off" });
+      // Codex goes on with an active goal between two turns.
+      session.codexGoal = { status: "active" } as never;
+      expect(counts()).toEqual({ ...none, working: 1 });
+      session.codexGoal = { status: "paused" } as never;
+      expect(counts()).toEqual(none);
+      session.codexGoal = { status: "active" } as never;
+      proc.isRunning = false;
+      expect(counts()).toEqual(none);
+
+      manager.create("/tmp/loop");
+      const claude = sdkInstances[0] as unknown as EventEmitter &
+        { waitsForWakeUp: boolean; hasInputQueue: boolean; hasPendingSteer: boolean };
+      claude.emit("status", "idle");
+      expect(counts()).toEqual(none);
+      claude.hasInputQueue = true;
+      expect(counts()).toEqual({ ...none, pendingMessages: 1 });
+      claude.hasInputQueue = false;
+      claude.hasPendingSteer = true;
+      expect(counts()).toEqual({ ...none, pendingMessages: 1 });
+      claude.hasPendingSteer = false;
+      claude.waitsForWakeUp = true;
+      expect(counts()).toEqual({ ...none, wakeUps: 1 });
+    });
+
     it("only allows auto-close after a successful worker turn without later input or pending work", () => {
       const id = manager.create("/tmp/worker", undefined, undefined, undefined, "codex");
       const proc = codexInstances[0];

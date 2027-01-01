@@ -445,6 +445,10 @@ export interface ScheduleHost {
 export class ScheduleRunner {
   private inFlight = new Set<string>();
 
+  get runningCount(): number {
+    return this.inFlight.size;
+  }
+
   constructor(
     private host: ScheduleHost,
     private executeScript: typeof runScheduleScript = runScheduleScript,

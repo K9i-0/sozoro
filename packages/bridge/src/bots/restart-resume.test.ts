@@ -533,6 +533,68 @@ describe("bot worker display names", () => {
     expect(createWorker).not.toHaveBeenCalled();
   });
 
+  it("counts a worker start and a project change until they have ended", async () => {
+    const { bot, command, deliver, service, setNextCreateWait } = await createEnv();
+    let release!: () => void;
+    setNextCreateWait(new Promise<void>(resolve => { release = resolve; }));
+    await command("execute", { operationId: randomUUID(), action: {
+      kind: "start", provider: "codex", projectId: "project", prompt: "work", useWorktree: false,
+    } });
+    expect(service.workCount).toBe(1);
+    release();
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledOnce());
+    expect(service.workCount).toBe(0);
+
+    const internals = service as unknown as {
+      projects: { apply(): Promise<void> };
+      applyProject(bot: unknown, op: unknown): Promise<void>;
+    };
+    vi.spyOn(internals.projects, "apply").mockImplementation(
+      () => new Promise(resolve => { release = resolve; }),
+    );
+    const change = internals.applyProject(bot, {
+      action: { kind: "project" }, status: "proposed", expiresAt: Date.now() + 60_000,
+    });
+    expect(service.workCount).toBe(1);
+    release();
+    await change;
+    expect(service.workCount).toBe(0);
+
+    // A full disk, for example.
+    vi.spyOn(service as unknown as { changed(): void }, "changed")
+      .mockImplementationOnce(() => { throw new Error("not saved"); });
+    await expect(internals.applyProject(bot, {
+      action: { kind: "project" }, status: "proposed", expiresAt: Date.now() + 60_000,
+    })).rejects.toThrow("not saved");
+    expect(service.workCount).toBe(0);
+  });
+
+  it("counts changes of a bot and of the worker defaults while they wait", async () => {
+    const { bot, command, request, service } = await createEnv();
+    let release!: () => void;
+    vi.spyOn(service as unknown as { validateModel(): Promise<void> }, "validateModel")
+      .mockImplementation(() => new Promise(resolve => { release = resolve; }));
+    const config = { provider: "codex", name: "Dev", projectIds: ["project"] };
+    for (const change of [
+      () => command("update", { version: bot.version, config }),
+      () => request({ op: "setWorkerDefaults", workerDefaults: {
+        version: 0, codex: { model: "gpt-a", effort: "high", permissionMode: "" },
+        antigravity: { model: "", effort: "", permissionMode: "" },
+      } }),
+    ]) {
+      let ended = false;
+      const running = change().finally(() => { ended = true; });
+      await vi.waitFor(() => expect(release).toBeDefined());
+      expect(service.workCount).toBe(1);
+      while (!ended) {
+        release();
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      await running;
+      expect(service.workCount).toBe(0);
+    }
+  });
+
   it("never retries an initial name over a manual rename", async () => {
     const { command, run, sessions, deliver, setNextCreateWait, server } = await createEnv();
     let release!: () => void;

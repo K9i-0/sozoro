@@ -35,6 +35,7 @@ import { approveHooks, trustHooksCommand } from "./worktree-hook-trust.js";
 const {
   getSessionHistoryMock,
   getClaudeSubagentHistoryMock,
+  takeScreenshotMock,
   getCodexSessionHistoryMock,
   codexThreadToSessionHistoryMock,
   extractMessageImagesMock,
@@ -58,6 +59,7 @@ const {
   getSessionHistoryMock: vi.fn(),
   getClaudeSubagentHistoryMock: vi.fn(),
   getCodexSessionHistoryMock: vi.fn(),
+  takeScreenshotMock: vi.fn(),
   codexThreadToSessionHistoryMock: vi.fn(),
   extractMessageImagesMock: vi.fn(),
   getAllRecentSessionsMock: vi.fn(),
@@ -76,6 +78,11 @@ const {
   verifyFinderSocketProofMock: vi.fn(),
   revealInFinderMock: vi.fn(),
   openFileExternallyMock: vi.fn(),
+}));
+
+vi.mock("./screenshot.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  takeScreenshot: takeScreenshotMock,
 }));
 
 vi.mock("./finder-reveal.js", async (importOriginal) => {
@@ -194,6 +201,9 @@ vi.mock("./session.js", async (importOriginal) => ({
     setAntigravityPermissionHistoryHandlers(): void {}
     hasPendingMessages(): boolean {
       return false;
+    }
+    countWork() {
+      return {};
     }
 
     async prepareWorktree(_projectPath: string, worktreeOptions?: unknown) {
@@ -5721,9 +5731,11 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       send: vi.fn(),
     } as any;
 
-    vi.spyOn(bridge as any, "loadCodexProfiles").mockRejectedValue(
-      new Error("config/read failed"),
-    );
+    vi.spyOn(bridge as any, "loadCodexProfiles").mockImplementation(async () => {
+      await Promise.resolve();
+      expect(bridge.countWork().requests).toBe(1);
+      throw new Error("config/read failed");
+    });
 
     await (bridge as any).handleClientMessage(
       {
@@ -5757,6 +5769,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         message: expect.stringContaining("config/read failed"),
       }),
     );
+    expect(bridge.countWork().requests).toBe(0);
     expect((bridge as any).sessionManager.get("s-1")).toBeUndefined();
 
     bridge.close();
@@ -6614,6 +6627,92 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     bridge.close();
   });
 
+  it("counts a request that starts work until it has ended", async () => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const ws = Object.assign(new EventEmitter(), {
+      readyState: OPEN_STATE,
+      send: vi.fn(),
+    }) as any;
+    let end = () => {};
+    vi.spyOn(bridge, "handleClientMessage").mockImplementation(
+      () => new Promise<void>((resolve) => { end = resolve; }),
+    );
+    (bridge as any).handleConnection(ws);
+    const receive = (message: object) =>
+      ws.emit("message", Buffer.from(JSON.stringify(message)));
+
+    receive({ type: "list_sessions" });
+    expect(bridge.countWork().requests).toBe(0);
+    receive({ type: "start", projectPath: "/tmp/project-a" });
+    const endStart = end;
+    receive({ type: "terminal_open", projectPath: "/tmp/project-a", requestId: "open", cols: 80, rows: 24 });
+    expect(bridge.countWork().requests).toBe(2);
+    endStart();
+    end();
+    await vi.waitFor(() => expect(bridge.countWork().requests).toBe(0));
+    for (const change of [
+      { type: "set_goal", sessionId: "s-1", objective: "Ship it" },
+      { type: "update_project", projectId: "p-1", name: "App", rootPaths: ["/tmp/project-a"] },
+      { type: "remove_project", projectId: "p-1" },
+      { type: "update_antigravity_permission", action: "add", list: "allow", rule: "command(ls)" },
+    ]) {
+      receive(change);
+      expect(bridge.countWork().requests, change.type).toBe(1);
+      end();
+      await vi.waitFor(() => expect(bridge.countWork().requests).toBe(0));
+    }
+
+    bridge.close();
+  });
+
+  it("counts a change until the agent or the disk has confirmed it", async () => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    const ws = Object.assign(new EventEmitter(), {
+      readyState: OPEN_STATE,
+      send: vi.fn(),
+    }) as any;
+    (bridge as any).handleConnection(ws);
+    const handle = (message: object) => (bridge as any).handleClientMessage(message, ws);
+    await handle({ type: "start", projectPath: "/tmp/project-a", provider: "claude" });
+    await handle({ type: "start", projectPath: "/tmp/project-a", provider: "codex" });
+    const manager = (bridge as any).sessionManager;
+    const [claude, codex] = ["claude", "codex"].map((provider) =>
+      manager.get(manager.list().find((s: any) => s.provider === provider).id));
+    codex.claudeSessionId = "thread-1";
+    codex.history.push({ type: "user_input", text: "Hi" });
+
+    let confirm = () => {};
+    const pending = (result: unknown) => () =>
+      new Promise<any>((resolve) => { confirm = () => resolve(result); });
+    claude.process.setPermissionMode = vi.fn(pending("plan"));
+    claude.claudeSessionId = "claude-1";
+    getSessionHistoryMock.mockImplementationOnce(pending([]));
+    takeScreenshotMock.mockImplementationOnce(pending({ filePath: "/tmp/none.png" }));
+    vi.spyOn(manager, "rewindFiles").mockImplementation(pending({ canRewind: true }));
+    (bridge as any).archiveStore = { archive: vi.fn(pending(undefined)) };
+    (bridge as any).promptHistoryBackup = { save: vi.fn(pending({ backedUpAt: "now" })) };
+    getCodexSessionHistoryMock.mockImplementationOnce(pending([]));
+
+    for (const change of [
+      { type: "set_permission_mode", sessionId: claude.id, mode: "plan" },
+      { type: "rewind", sessionId: claude.id, targetUuid: "u-1", mode: "code" },
+      { type: "archive_session", sessionId: "old", provider: "claude", projectPath: "/tmp/project-a" },
+      { type: "backup_prompt_history", data: "AA==", appVersion: "1", dbVersion: 1 },
+      { type: "fork", sessionId: claude.id, targetUuid: "u-1" },
+      { type: "take_screenshot", mode: "fullscreen", projectPath: "/tmp/project-a" },
+      { type: "set_sandbox_mode", sessionId: codex.id, sandboxMode: "off" },
+    ]) {
+      confirm = () => {};
+      ws.emit("message", Buffer.from(JSON.stringify(change)));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(bridge.countWork().requests, change.type).toBe(1);
+      confirm();
+      await vi.waitFor(() => expect(bridge.countWork().requests, change.type).toBe(0));
+    }
+
+    bridge.close();
+  });
+
   it("times out a stalled resume and releases its waiters", async () => {
     vi.useFakeTimers();
     try {
@@ -6633,9 +6732,11 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         },
         ws,
       );
+      expect(bridge.countWork().requests).toBe(1);
       await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
 
       expect((bridge as any).resumeOperations.size).toBe(0);
+      expect(bridge.countWork().requests).toBe(0);
       expect(
         ws.send.mock.calls
           .map((call: unknown[]) => JSON.parse(call[0] as string))
@@ -9159,6 +9260,25 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     try {
       await (bridge as any).handleClientMessage({ type: "start", projectPath, provider: "claude", initialPrompt: "Build a Flutter app", requestId: "new-app" }, ws);
       await expect.poll(() => ws.send.mock.calls.map((c: unknown[]) => JSON.parse(c[0] as string)).find((m: any) => m.type === "user_input" && m.text === "Build a Flutter app")).toBeDefined();
+    } finally { bridge.close(); rmSync(projectPath, { recursive: true, force: true }); }
+  });
+
+  it("counts a new session until its initial prompt is sent", async () => {
+    let found!: (names: Map<string, string>) => void;
+    loadCodexSessionNamesMock.mockImplementationOnce(
+      () => new Promise((resolve) => { found = resolve; }),
+    );
+    const projectPath = mkdtempSync(resolve(tmpdir(), "ccpocket-initial-count-"));
+    const bridge = new BridgeWebSocketServer({ server: httpServer, allowedDirs: [projectPath] });
+    const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+    const handle = vi.spyOn(bridge, "handleClientMessage");
+    try {
+      await bridge.handleClientMessage({ type: "start", projectPath, provider: "codex", sessionId: "thread-1", initialPrompt: "Build a Flutter app" }, ws);
+      // The start has returned, but the saved name is still being read.
+      expect(bridge.countWork().requests).toBe(1);
+      found(new Map());
+      await expect.poll(() => bridge.countWork().requests).toBe(0);
+      expect(handle.mock.lastCall![0]).toMatchObject({ type: "input", text: "Build a Flutter app" });
     } finally { bridge.close(); rmSync(projectPath, { recursive: true, force: true }); }
   });
 

@@ -412,11 +412,13 @@ export async function handleResumeSession(
     let effectiveProfile: string | undefined;
     try {
       effectiveProfile = msg.profile
-        ? await resolveCodexResumeProfile(
-            server,
-            msg.profile,
-            sessionRefId,
-            effectiveProjectPath,
+        ? await server.finishBeforeRestart(
+            resolveCodexResumeProfile(
+              server,
+              msg.profile,
+              sessionRefId,
+              effectiveProjectPath,
+            ),
           )
         : undefined;
     } catch (err) {

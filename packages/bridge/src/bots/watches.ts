@@ -123,6 +123,10 @@ interface WatchHost {
 export class WatchRunner {
   private inFlight = new Set<string>();
 
+  get runningCount(): number {
+    return this.inFlight.size;
+  }
+
   constructor(private host: WatchHost, private check = runCheck) {}
 
   async tick(bot: BotRecord, watch: BotWatch, now: number): Promise<void> {

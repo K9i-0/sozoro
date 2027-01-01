@@ -103,6 +103,7 @@ function setup(overrides: Record<string, unknown> = {}) {
       cancelQueuedInput: vi.fn(),
     },
     broadcastSessionList: vi.fn(),
+    finishBeforeRestart: vi.fn((work: Promise<unknown>) => work),
     send: (_ws: unknown, msg: unknown) => sent.push(msg),
     handleClientMessage: vi.fn(async (msg: any) => {
       const seq = session.historyEntries.length + 1;
@@ -231,6 +232,8 @@ describe("handleHandoffSession", () => {
       text: expect.stringContaining("Only write the tests."),
     });
     expect(internal).toMatchObject({ name: "Login form" });
+    // A restart waits until the name is saved.
+    expect(server.finishBeforeRestart).toHaveBeenCalledOnce();
   });
 
   it("starts in the project of a project workspace", async () => {

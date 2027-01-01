@@ -296,7 +296,7 @@ export async function handleTakeScreenshot(
     );
     return { mode: "fullscreen" };
   };
-  doCapture()
+  await doCapture()
     .then((opts) => takeScreenshot(opts))
     .then(async (result) => {
       try {

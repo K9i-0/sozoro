@@ -55,6 +55,17 @@ describe("sozoro-bridge CLI", { timeout: 20_000 }, () => {
     );
   });
 
+  it.each(["--when-idel", "--list", "now"])(
+    "does not restart the Bridge at once for the unknown option %s",
+    (option) => {
+      // Nothing listens on port 1.
+      const result = runCli(["restart", option, "--port", "1"]);
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`Unknown option for restart: ${option}`);
+    },
+  );
+
   it("records a trusted Claude project without starting the server", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "bridge-cli-trust-")));
     const trustFile = join(root, "claude-project-trust.json");

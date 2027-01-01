@@ -11,6 +11,8 @@ function startupErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+const RESTART_FLAGS = new Set(["port", "when-idle", "max-wait", "status", "cancel"]);
+
 const args = process.argv.slice(2);
 const parsed = parseCliArgs(args);
 
@@ -32,6 +34,13 @@ Commands:
                         versions. --show-api-key also prints the API key
   approve [<code>] [--port <port>]
                         Let a device that shows a 6-digit code connect
+  restart [--when-idle [--max-wait <minutes>]] [--port <port>]
+                        Restart the Bridge running on this machine; a service
+                        set up with npx then starts the newest version.
+                        --when-idle waits until no agent is working. With
+                        --max-wait, it restarts after that time in any case
+  restart --status | --cancel
+                        Show or cancel a restart that is waiting
   setup [options]       Register Bridge as a macOS launchd or Linux systemd service
   trust-hooks [<project>] [--yes | --revoke]
                         Show the .gtrconfig hooks and copy rules and the
@@ -127,6 +136,32 @@ if (parsed.helpRequested) {
         parseBridgePort(parseFlag(parsed, "port")),
         parsed.args.join(""),
       ),
+    )
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error(`ERROR: ${startupErrorMessage(err)}`);
+      process.exit(1);
+    });
+} else if (parsed.command === "restart") {
+  // Like qr: only talks to the Bridge on 127.0.0.1.
+  // A mistyped --when-idle must not restart the Bridge at once.
+  const unknown =
+    parsed.args[0] ??
+    [...parsed.flags.keys()]
+      .filter((name) => !RESTART_FLAGS.has(name))
+      .map((name) => `--${name}`)[0];
+  if (unknown !== undefined) {
+    console.error(`ERROR: Unknown option for restart: ${unknown}`);
+    process.exit(1);
+  }
+  Promise.all([import("./restart-command.js"), import("./bridge-port.js")])
+    .then(([{ runRestartCommand }, { parseBridgePort }]) =>
+      runRestartCommand(parseBridgePort(parseFlag(parsed, "port")), {
+        whenIdle: hasFlag(parsed, "when-idle"),
+        maxWait: parseFlag(parsed, "max-wait"),
+        status: hasFlag(parsed, "status"),
+        cancel: hasFlag(parsed, "cancel"),
+      }),
     )
     .then((code) => process.exit(code))
     .catch((err) => {

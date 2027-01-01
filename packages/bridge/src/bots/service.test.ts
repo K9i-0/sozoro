@@ -1492,7 +1492,7 @@ describe("bot schedules (bot_schedules_v1)", () => {
     vi.stubEnv("BRIDGE_BOT_AUTO_EXECUTE", "0");
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     const now = Date.now();
-    const { bot, command, run, execSchedule, store } = await fixture();
+    const { bot, command, run, execSchedule, store, service } = await fixture();
 
     // Schedule creation mode via chat + propose_schedule tool
     run.mockImplementationOnce(async (prompt, tools) => {
@@ -1521,8 +1521,11 @@ describe("bot schedules (bot_schedules_v1)", () => {
     expect(bot.schedules).toHaveLength(0);
 
     // User-initiated dryRunSchedule on the proposal before approving
-    const dry = await command("dryRunSchedule", { operationId: proposal.id });
+    const running = command("dryRunSchedule", { operationId: proposal.id });
+    await vi.waitFor(() => expect(service.workCount).toBe(1), { interval: 1 });
+    const dry = await running;
     expect(dry).toMatchObject({ ok: true, exitCode: 0, stdout: "free=42G\n" });
+    expect(service.workCount).toBe(0);
 
     // Approve proposal -> creates skill folder + scriptHash
     await command("execute", { operationId: proposal.id, action: proposal.action });
