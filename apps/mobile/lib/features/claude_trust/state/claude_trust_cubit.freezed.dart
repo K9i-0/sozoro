@@ -220,7 +220,7 @@ return $default(_that.review,_that.busy,_that.failure,_that.errorDetail,_that.tr
 
 class _ClaudeTrustViewState implements ClaudeTrustViewState {
   const _ClaudeTrustViewState({required this.review, this.busy = false, this.failure, this.errorDetail, this.trusted = false, this.reloaded = false});
-
+  
 
 @override final  ClaudeProjectReview review;
 @override@JsonKey() final  bool busy;
