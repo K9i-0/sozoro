@@ -67,7 +67,10 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
-    final server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+    // Exercise the network proof path without reaching a remote machine.
+    // Winsock rejects the unspecified address as a destination.
+    final host = Platform.isWindows ? '127.0.0.2' : '0.0.0.0';
+    final server = await HttpServer.bind(InternetAddress(host), 0);
     addTearDown(() => server.close(force: true));
     final requests = <String>[];
     Uri? socketUri;
@@ -110,11 +113,10 @@ void main() {
     final service = PromptHistoryService(
       DatabaseService(databasePathOverride: inMemoryDatabasePath),
     );
-    // 0.0.0.0 reaches this machine, but is not a loopback address to the app.
     final synced = await service.syncBridge(
       PromptHistorySyncTarget(
         bridgeId: 'saved',
-        bridgeUrl: 'ws://0.0.0.0:${server.port}?token=saved-secret',
+        bridgeUrl: 'ws://$host:${server.port}?token=saved-secret',
         bridgeName: 'Bridge',
       ),
     );

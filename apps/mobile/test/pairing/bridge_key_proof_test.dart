@@ -147,7 +147,10 @@ void main() {
 
   test('does not follow a redirect to another server', () async {
     final paths = <String>[];
-    final server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+    // Exercise the network proof path without reaching a remote machine.
+    // Winsock rejects the unspecified address as a destination.
+    final host = Platform.isWindows ? '127.0.0.2' : '0.0.0.0';
+    final server = await HttpServer.bind(InternetAddress(host), 0);
     addTearDown(() => server.close(force: true));
     server.listen((request) async {
       paths.add('${request.uri}');
@@ -160,7 +163,7 @@ void main() {
       }
     });
     final channel = BridgeKeyProof.connect(
-      Uri.parse('ws://0.0.0.0:${server.port}?token=secret'),
+      Uri.parse('ws://$host:${server.port}?token=secret'),
     );
     await expectLater(channel.ready, throwsA(isA<http.ClientException>()));
     expect(paths, ['/auth/challenge']);
