@@ -28,6 +28,9 @@ class ConnectForm extends StatelessWidget {
   final ValueChanged<MachineWithStatus>? onConnectToMachine;
   final ValueChanged<MachineWithStatus>? onStartMachine;
   final ValueChanged<MachineWithStatus>? onEditMachine;
+
+  /// Gets a new API key from the Bridge that rejected the stored one.
+  final ValueChanged<MachineWithStatus>? onPairMachine;
   final ValueChanged<MachineWithStatus>? onDeleteMachine;
   final ValueChanged<MachineWithStatus>? onToggleFavorite;
   final ValueChanged<MachineWithStatus>? onUpdateMachine;
@@ -62,6 +65,7 @@ class ConnectForm extends StatelessWidget {
     this.onConnectToMachine,
     this.onStartMachine,
     this.onEditMachine,
+    this.onPairMachine,
     this.onDeleteMachine,
     this.onToggleFavorite,
     this.onUpdateMachine,
@@ -115,6 +119,7 @@ class ConnectForm extends StatelessWidget {
       showLocalBridge: _showLocalBridge,
       onScanQrCode: onScanQrCode,
       onEditMachine: onEditMachine,
+      onPairMachine: onPairMachine,
     );
 
     if (machines.isEmpty && _isMobile) {
@@ -257,6 +262,7 @@ class _ConnectStatusCards extends StatelessWidget {
     required this.showLocalBridge,
     required this.onScanQrCode,
     required this.onEditMachine,
+    required this.onPairMachine,
   });
 
   final BridgeAuthRejection? authRejection;
@@ -266,6 +272,7 @@ class _ConnectStatusCards extends StatelessWidget {
   final bool showLocalBridge;
   final VoidCallback onScanQrCode;
   final ValueChanged<MachineWithStatus>? onEditMachine;
+  final ValueChanged<MachineWithStatus>? onPairMachine;
 
   @override
   Widget build(BuildContext context) {
@@ -295,6 +302,10 @@ class _ConnectStatusCards extends StatelessWidget {
                     }.contains(rejection.host.toLowerCase())
                 ? () => openLocalBridgeFromList(context)
                 : null,
+            onPairWithCode: switch ((rejectedMachine, onPairMachine)) {
+              (final machine?, final onPair?) => () => onPair(machine),
+              _ => null,
+            },
             onEnterApiKey: switch ((rejectedMachine, onEditMachine)) {
               (final machine?, final onEdit?) => () => onEdit(machine),
               _ => null,

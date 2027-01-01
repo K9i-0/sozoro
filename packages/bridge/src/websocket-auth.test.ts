@@ -5,6 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
+import {
+  ChallengeAuthenticator,
+  challengeProof,
+  WS_PURPOSE,
+} from "./challenge-auth.js";
 import { BridgeWebSocketServer } from "./websocket.js";
 
 const API_KEY = "fixture-api-key";
@@ -130,7 +135,11 @@ describe("BridgeWebSocketServer API key check", () => {
   });
 
   async function startBridge(
-    options: { apiKey?: string; rejectedClientLingerMs?: number } = {
+    options: {
+      apiKey?: string;
+      challenges?: ChallengeAuthenticator;
+      rejectedClientLingerMs?: number;
+    } = {
       apiKey: API_KEY,
     },
   ): Promise<number> {
@@ -202,6 +211,27 @@ describe("BridgeWebSocketServer API key check", () => {
     expect(await politeClient(port, `?token=${API_KEY}`)).toMatchObject({
       firstMessageType: "session_list",
     });
+  });
+
+  it("lets a client in that proves it has the key, once per challenge", async () => {
+    const challenges = new ChallengeAuthenticator(API_KEY);
+    const port = await startBridge({ apiKey: API_KEY, challenges });
+    const nonce = challenges.issue();
+    const answer = (key: string) =>
+      `/?auth_nonce=${nonce}&auth_proof=${challengeProof(key, WS_PURPOSE, nonce)}`;
+
+    expect(await politeClient(port, answer("wrong"))).toMatchObject({
+      closeCode: UNAUTHORIZED,
+    });
+    expect(await politeClient(port, answer(API_KEY))).toMatchObject({
+      firstMessageType: "session_list",
+    });
+    // Not 4001: the key is right, so the app must just try again.
+    expect(await politeClient(port, answer(API_KEY))).toEqual({
+      closeCode: 4002,
+      reason: "Challenge expired",
+    });
+    await expectStillServing(port);
   });
 
   it("rejects an upgrade whose request target cannot be parsed", async () => {

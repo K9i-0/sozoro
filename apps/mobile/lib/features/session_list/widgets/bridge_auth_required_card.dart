@@ -13,6 +13,9 @@ class BridgeAuthRequiredCard extends StatelessWidget {
   final VoidCallback? onScanQrCode;
   final VoidCallback? onEnterApiKey;
 
+  /// Shows a code to enter at the Bridge, which then hands over its key.
+  final VoidCallback? onPairWithCode;
+
   /// Opens the management screen of the Bridge on this Mac, where the app can
   /// pair itself; replaces the terminal command when set.
   final VoidCallback? onOpenLocalBridge;
@@ -22,6 +25,7 @@ class BridgeAuthRequiredCard extends StatelessWidget {
     required this.rejection,
     this.onScanQrCode,
     this.onEnterApiKey,
+    this.onPairWithCode,
     this.onOpenLocalBridge,
   });
 
@@ -90,7 +94,9 @@ class BridgeAuthRequiredCard extends StatelessWidget {
                   ),
                 ],
               ),
-            if (onScanQrCode != null || onEnterApiKey != null) ...[
+            if (onScanQrCode != null ||
+                onEnterApiKey != null ||
+                onPairWithCode != null) ...[
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -106,6 +112,17 @@ class BridgeAuthRequiredCard extends StatelessWidget {
                       ),
                       icon: const Icon(Icons.qr_code_scanner),
                       label: Text(l.scanQrCode),
+                    ),
+                  if (onPairWithCode case final onPair?)
+                    OutlinedButton.icon(
+                      key: const ValueKey('bridge_auth_pair_code_button'),
+                      onPressed: onPair,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: onCard,
+                        side: BorderSide(color: onCard),
+                      ),
+                      icon: const Icon(Icons.pin_rounded),
+                      label: Text(l.bridgePairingWithCode),
                     ),
                   if (onEnterApiKey case final onEnter?)
                     OutlinedButton.icon(

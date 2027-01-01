@@ -163,7 +163,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String bridgeAuthRequiredBody(String host) {
-    return '$host에 연결하려면 API 키가 필요합니다. 연결할 Mac 또는 PC에서 아래 명령을 실행한 뒤 표시된 QR 코드를 스캔하거나 API 키를 입력하세요.';
+    return '$host에 연결하려면 API 키가 필요합니다. 코드로 연결하거나, 연결할 Mac 또는 PC에서 아래 명령을 실행한 뒤 표시된 QR 코드를 앱에서 스캔하세요.';
   }
 
   @override
@@ -5852,6 +5852,97 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get clipboardConnectInvalid =>
       '클립보드에서 Sozoro 연결 링크를 찾지 못했습니다. Mac용 Sozoro의 링크 복사(ccpocket://connect?...) 또는 Bridge 연결 URL을 복사해 주세요.';
+
+  @override
+  String bridgePairingTitle(String host) {
+    return '$host에 연결';
+  }
+
+  @override
+  String get bridgePairingConnecting => '안전하게 연결하는 중…';
+
+  @override
+  String get bridgePairingCodeBody => '연결할 Mac 또는 PC에서 이 코드를 입력하세요.';
+
+  @override
+  String get bridgePairingCodeApp => 'Mac용 Sozoro: 설정의 \"이 Mac의 Bridge\"';
+
+  @override
+  String get bridgePairingCodeTerminal => '또는 터미널에서:';
+
+  @override
+  String get bridgePairingWaiting => '코드 입력을 기다리는 중…';
+
+  @override
+  String get bridgePairingTicketUsed =>
+      '이 QR 코드는 만료되었거나 이미 사용되었습니다. 대신 코드로 연결할 수 있습니다.';
+
+  @override
+  String get bridgePairingUnreachable =>
+      '이 Mac 또는 PC에 연결할 수 없습니다. 두 기기가 같은 네트워크 또는 Tailscale에 연결되어 있는지 확인하세요.';
+
+  @override
+  String get bridgePairingExpired => '입력되기 전에 코드가 만료되었습니다.';
+
+  @override
+  String get bridgePairingRejected => 'Mac 또는 PC에서 요청이 거부되었습니다.';
+
+  @override
+  String get bridgePairingBusy => '요청이 너무 많습니다. 1분 후 다시 시도하세요.';
+
+  @override
+  String get bridgePairingUntrusted =>
+      '연결을 확인할 수 없습니다. 이 네트워크에서 통신이 변조되었을 수 있습니다. 여기에 API 키를 입력하지 마세요.';
+
+  @override
+  String get bridgePairingWithCode => '코드로 연결';
+
+  @override
+  String get bridgePairingEnterKey => 'API 키 입력';
+
+  @override
+  String get localBridgePairingOneTime =>
+      'Sozoro 앱 안의 스캐너로 스캔하세요. 기기 1대에서 10분간 유효합니다.';
+
+  @override
+  String get localBridgePairingUsed => '이 QR 코드로 기기가 연결되었습니다.';
+
+  @override
+  String get localBridgePairingNewQr => '새 QR 코드 표시';
+
+  @override
+  String get localBridgePairingUseLinkQr => '카메라 앱 또는 이전 버전용 QR 코드';
+
+  @override
+  String get localBridgePairingUseOneTimeQr => '앱 내 스캐너용 QR 코드';
+
+  @override
+  String get localBridgePairingLinkHint =>
+      '이 QR 코드와 링크에는 주소만 포함됩니다. 휴대폰에 표시되는 6자리 코드를 여기에 입력하세요. 이전 버전에서는 API 키를 입력해야 합니다.';
+
+  @override
+  String get localBridgePairingRequestTitle => '연결을 요청하는 기기가 있습니다';
+
+  @override
+  String get localBridgePairingRequestBody => '본인의 기기라면 표시된 6자리 코드를 입력하세요.';
+
+  @override
+  String get localBridgePairingCodeLabel => '6자리 코드';
+
+  @override
+  String get localBridgePairingApprove => '허용';
+
+  @override
+  String get localBridgePairingReject => '거부';
+
+  @override
+  String get localBridgePairingMismatch =>
+      '이 코드를 표시하는 기기가 없습니다. 확인 후 다시 입력하세요.';
+
+  @override
+  String localBridgePairingApproved(String name) {
+    return '$name의 연결을 허용했습니다.';
+  }
 
   @override
   String get guideMacHomebrewToggle => 'Homebrew로 설치하려면';

@@ -22,6 +22,9 @@ const BOOLEAN_FLAGS = new Set([
   "revoke",
   // trust-claude-project
   "list",
+  // qr
+  "link",
+  "show-api-key",
 ]);
 
 function isKnownFlag(arg: string): boolean {

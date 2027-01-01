@@ -617,6 +617,7 @@ class LocalBridgeReadyContent extends StatelessWidget {
             SettingsSectionHeader(title: l.localBridgePairingTitle),
             LocalBridgePairingCard(
               pairing: pairing,
+              client: () => cubit.client,
               canRotateApiKey: status.canRotateApiKey,
               initiallyShowQr: initiallyShowQr,
               onRotateApiKey: state.busy == LocalBridgeBusy.none

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 /// Models for the Bridge's local management API (`/admin/*`, `/pairing`,
@@ -199,6 +201,90 @@ class LocalBridgeConnection {
 
   /// `ccpocket://connect?...` link without credentials, even for older Bridges.
   final String deepLink;
+
+  /// QR code text that carries the one-time [secret]. Not a URL, so a camera
+  /// app cannot pass it on; same as `buildPairingQrText` of the Bridge.
+  String oneTimeQrText(String secret) =>
+      '1*SOZORO*$secret*'
+      '${base64Url.encode(utf8.encode(wsUrl)).replaceAll('=', '')}';
+}
+
+@immutable
+class LocalBridgePairingTicket {
+  const LocalBridgePairingTicket({
+    required this.id,
+    required this.secret,
+    required this.expiresAt,
+  });
+
+  factory LocalBridgePairingTicket.fromJson(Map<String, Object?> json) =>
+      LocalBridgePairingTicket(
+        id: _string(json['id']) ?? '',
+        secret: _string(json['secret']) ?? '',
+        expiresAt: DateTime.fromMillisecondsSinceEpoch(_int(json['expiresAt'])),
+      );
+
+  final String id;
+  final String secret;
+  final DateTime expiresAt;
+}
+
+/// A device that shows a code and waits for it to be entered at the Bridge.
+@immutable
+class LocalBridgePairingRequest {
+  const LocalBridgePairingRequest({
+    required this.id,
+    required this.deviceName,
+    required this.address,
+  });
+
+  factory LocalBridgePairingRequest.fromJson(Map<String, Object?> json) =>
+      LocalBridgePairingRequest(
+        id: _string(json['id']) ?? '',
+        deviceName: _string(json['deviceName']) ?? '',
+        address: _string(json['address']) ?? '',
+      );
+
+  final String id;
+
+  /// Chosen by the device; do not trust it.
+  final String deviceName;
+  final String address;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LocalBridgePairingRequest &&
+      other.id == id &&
+      other.deviceName == deviceName &&
+      other.address == address;
+
+  @override
+  int get hashCode => Object.hash(id, deviceName, address);
+}
+
+@immutable
+class LocalBridgePairingActivity {
+  const LocalBridgePairingActivity({
+    required this.requests,
+    this.ticketRedeemed = false,
+    this.ticketUnknown = false,
+  });
+
+  factory LocalBridgePairingActivity.fromJson(Map<String, Object?> json) =>
+      LocalBridgePairingActivity(
+        requests: [
+          for (final item in _list(json['requests']))
+            LocalBridgePairingRequest.fromJson(_map(item)),
+        ],
+        ticketRedeemed: json['ticket'] == 'redeemed',
+        ticketUnknown: json['ticket'] == 'unknown',
+      );
+
+  final List<LocalBridgePairingRequest> requests;
+  final bool ticketRedeemed;
+
+  /// The ticket expired, or the Bridge restarted since.
+  final bool ticketUnknown;
 }
 
 @immutable

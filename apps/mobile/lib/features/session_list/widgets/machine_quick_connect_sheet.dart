@@ -205,6 +205,15 @@ class _MachineQuickConnectSheetState extends State<MachineQuickConnectSheet> {
     widget.onConnect(target.target, apiKey, pasted: false);
   }
 
+  /// Without a key, [MachineQuickConnectSheet.onConnect] asks the Bridge for
+  /// one.
+  void _connectWithCode() {
+    final target = parseQuickConnectInput(_inputController.text);
+    if (target == null) return;
+    Navigator.of(context).pop();
+    widget.onConnect(target.target, null, pasted: false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -323,6 +332,16 @@ class _MachineQuickConnectSheetState extends State<MachineQuickConnectSheet> {
                     ),
                   ),
                 ],
+                if (_needsKey)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const ValueKey('quick_connect_pair_code_button'),
+                      onPressed: _checking ? null : _connectWithCode,
+                      icon: const Icon(Icons.pin_rounded, size: 18),
+                      label: Text(l.bridgePairingWithCode),
+                    ),
+                  ),
                 if (_error case final error?) ...[
                   const SizedBox(height: 10),
                   Text(

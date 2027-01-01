@@ -1,0 +1,21 @@
+{
+  "clientSeed": "lI_mA_YdwDa1xZbcCf484_PTDckPAkyF88gtssyrZ50",
+  "clientKey": "NH42vYcGCVlEt60BKV4KaXevr1JQknXun2zsOQM9iA8",
+  "bridgeKey": "adoRquVOyyeE-fqeafskFWw6w19ZsYm4x1JHwITDoCY",
+  "shared": "PgTqOwctMZhkkR_akbvMXzoAvXYLuEmB7vPI4jJ3v2g",
+  "ticketSecret": "FAaUKRUKvL8kTEwvssTEag",
+  "ticketId": "LaBRuOtYKMLwstDozb-cTA",
+  "ticketProof": "zgwpgHK3NA62Uhdi9F7DIxwf85yKEcT5hna3Syq4USw",
+  "ticketBox": "CrMGgjA1Zhu426IcnkbQeMk8HyZ-dCAPL_W8e6258-sOjeW9_G06LEi3rSDX_0AEDdQ_XHLIs3s",
+  "clientNonce": "SR7gI3NXWpHVe8I2AUJnsSLAADcUgHOsLCEfbM4JZxg",
+  "bridgeNonce": "rDWf-dJxDdmckRHHlktVIjq15DmDuNKVn40I5fkJads",
+  "commitment": "s-biSKAKFVxVlrmTo-uMMAphm-34ZDccTCoeyRj-9x8",
+  "code": "938844",
+  "codeBox": "CrMGgjA1Zhu426IcSppMdPjtPUHIdbpSThOt9gxALrYueYmu3c4N6fLT5OX08atd6z46YBd8zXc",
+  "apiKey": "fixture-api-key",
+  "challengeNonce": "LdAL134CIs7YgmZUganB2fkHMJ0W4F7QB6HqY5KEd6k",
+  "wsProof": "NcCHYWni-scUVNFXWqwvBLylUEPrg2qcCYPLRNl6Ehk",
+  "httpProof": "cO23ZdatynV0DVzGvT31LlKEYU8IJpz8LV7Og7HCzu4",
+  "qrText": "1*SOZORO*FAaUKRUKvL8kTEwvssTEag*d3M6Ly8xOTIuMTY4LjEuMjA6ODc2NQ",
+  "qrUrl": "ws://192.168.1.20:8765"
+}

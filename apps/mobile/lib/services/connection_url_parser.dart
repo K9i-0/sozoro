@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../models/messages.dart' show Provider;
 
 sealed class DeepLinkParams {}
@@ -25,6 +27,11 @@ class ConnectionParams extends DeepLinkParams {
   final String serverUrl;
   final String? token;
 
+  /// One-time secret of a pairing QR code, traded for the API key
+  /// (`BridgePairingClient.redeem`). Only ever set for
+  /// [ConnectionParamsOrigin.qrCode].
+  final String? pairingSecret;
+
   /// Defaults to the least trusted origin, so a producer that does not say
   /// where its parameters came from gets the confirmation instead of
   /// skipping it.
@@ -33,6 +40,7 @@ class ConnectionParams extends DeepLinkParams {
   ConnectionParams({
     required this.serverUrl,
     this.token,
+    this.pairingSecret,
     this.origin = ConnectionParamsOrigin.deepLink,
   });
 }
@@ -54,6 +62,8 @@ class ConnectionUrlParser {
   ///   → [SessionLinkParams]
   /// - `ws://IP:PORT` or `wss://IP:PORT` → [ConnectionParams]
   /// - `IP:PORT` (treated as ws://) → [ConnectionParams]
+  /// - `1*SOZORO*<secret>*<address>`, only from the scanner inside the app
+  ///   → [ConnectionParams] with a [ConnectionParams.pairingSecret]
   ///
   /// [origin] is recorded on a returned [ConnectionParams].
   static DeepLinkParams? parse(
@@ -62,6 +72,26 @@ class ConnectionUrlParser {
   }) {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty) return null;
+
+    // Not a URL on purpose, so that no other app can be opened with it. From
+    // anywhere but the camera it did not come from a Bridge's screen.
+    final pairing = _pairingPattern.firstMatch(trimmed);
+    if (pairing != null) {
+      if (origin != ConnectionParamsOrigin.qrCode) return null;
+      try {
+        final url = utf8.decode(
+          base64Url.decode(base64Url.normalize(pairing[2]!)),
+        );
+        if (!_isValidWebSocketUrl(url)) return null;
+        return ConnectionParams(
+          serverUrl: url,
+          pairingSecret: pairing[1],
+          origin: origin,
+        );
+      } on FormatException {
+        return null;
+      }
+    }
 
     // Deep link: sozoro://... or legacy ccpocket://...
     if (trimmed.startsWith('sozoro://') || trimmed.startsWith('ccpocket://')) {
@@ -125,6 +155,8 @@ class ConnectionUrlParser {
 
     return null;
   }
+
+  static final _pairingPattern = RegExp(r'^1\*SOZORO\*([\w-]{22})\*([\w-]+)$');
 
   static bool _isValidWebSocketUrl(String value) {
     try {

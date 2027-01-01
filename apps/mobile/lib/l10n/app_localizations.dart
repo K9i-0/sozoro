@@ -402,7 +402,7 @@ abstract class AppLocalizations {
   /// No description provided for @bridgeAuthRequiredBody.
   ///
   /// In ja, this message translates to:
-  /// **'{host} に接続するには API キーが必要です。接続先の Mac / PC で次のコマンドを実行し、表示された QR コードを読み取るか、API キーを入力してください。'**
+  /// **'{host} に接続するには API キーが必要です。コードで接続するか、接続先の Mac / PC で次のコマンドを実行して、表示された QR コードをアプリ内で読み取ってください。'**
   String bridgeAuthRequiredBody(String host);
 
   /// No description provided for @machineApiKeyRequired.
@@ -1391,7 +1391,7 @@ abstract class AppLocalizations {
   /// No description provided for @externalConnectReplaceKeyBody.
   ///
   /// In ja, this message translates to:
-  /// **'「{name}」に保存されている API キーを、リンクに含まれるキーで置き換えます。その Mac / PC でキーを変更した場合のみ実行してください。'**
+  /// **'「{name}」に保存されている API キーを、新しいキーで置き換えます。その Mac / PC でキーを変更した場合のみ実行してください。'**
   String externalConnectReplaceKeyBody(String name);
 
   /// No description provided for @machineErrorSshHostKeyUnverified.
@@ -10726,6 +10726,168 @@ abstract class AppLocalizations {
   /// In ja, this message translates to:
   /// **'クリップボードに Sozoro の接続リンクが見つかりませんでした。Mac 版 Sozoro の「リンクをコピー」（ccpocket://connect?...）または Bridge の接続 URL をコピーしてください。'**
   String get clipboardConnectInvalid;
+
+  /// No description provided for @bridgePairingTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'{host} に接続'**
+  String bridgePairingTitle(String host);
+
+  /// No description provided for @bridgePairingConnecting.
+  ///
+  /// In ja, this message translates to:
+  /// **'安全に接続しています…'**
+  String get bridgePairingConnecting;
+
+  /// No description provided for @bridgePairingCodeBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'接続先の Mac / PC で、このコードを入力してください。'**
+  String get bridgePairingCodeBody;
+
+  /// No description provided for @bridgePairingCodeApp.
+  ///
+  /// In ja, this message translates to:
+  /// **'Mac 版 Sozoro：設定の「このMacのBridge」'**
+  String get bridgePairingCodeApp;
+
+  /// No description provided for @bridgePairingCodeTerminal.
+  ///
+  /// In ja, this message translates to:
+  /// **'またはターミナルで：'**
+  String get bridgePairingCodeTerminal;
+
+  /// No description provided for @bridgePairingWaiting.
+  ///
+  /// In ja, this message translates to:
+  /// **'コードの入力を待っています…'**
+  String get bridgePairingWaiting;
+
+  /// No description provided for @bridgePairingTicketUsed.
+  ///
+  /// In ja, this message translates to:
+  /// **'この QR コードは期限切れか、使用済みです。代わりにコードで接続できます。'**
+  String get bridgePairingTicketUsed;
+
+  /// No description provided for @bridgePairingUnreachable.
+  ///
+  /// In ja, this message translates to:
+  /// **'接続先に届きませんでした。両方の端末が同じネットワークか Tailscale につながっているか確認してください。'**
+  String get bridgePairingUnreachable;
+
+  /// No description provided for @bridgePairingExpired.
+  ///
+  /// In ja, this message translates to:
+  /// **'入力される前にコードの期限が切れました。'**
+  String get bridgePairingExpired;
+
+  /// No description provided for @bridgePairingRejected.
+  ///
+  /// In ja, this message translates to:
+  /// **'接続先の Mac / PC で拒否されました。'**
+  String get bridgePairingRejected;
+
+  /// No description provided for @bridgePairingBusy.
+  ///
+  /// In ja, this message translates to:
+  /// **'リクエストが多すぎます。1分ほど待ってから、もう一度お試しください。'**
+  String get bridgePairingBusy;
+
+  /// No description provided for @bridgePairingUntrusted.
+  ///
+  /// In ja, this message translates to:
+  /// **'接続先を確認できませんでした。このネットワークで通信が書き換えられている可能性があります。ここでは API キーを入力しないでください。'**
+  String get bridgePairingUntrusted;
+
+  /// No description provided for @bridgePairingWithCode.
+  ///
+  /// In ja, this message translates to:
+  /// **'コードで接続'**
+  String get bridgePairingWithCode;
+
+  /// No description provided for @bridgePairingEnterKey.
+  ///
+  /// In ja, this message translates to:
+  /// **'API キーを入力'**
+  String get bridgePairingEnterKey;
+
+  /// No description provided for @localBridgePairingOneTime.
+  ///
+  /// In ja, this message translates to:
+  /// **'Sozoroアプリ内のスキャナーで読み取ってください。1台だけ、10分間有効です。'**
+  String get localBridgePairingOneTime;
+
+  /// No description provided for @localBridgePairingUsed.
+  ///
+  /// In ja, this message translates to:
+  /// **'このQRコードで端末を接続しました。'**
+  String get localBridgePairingUsed;
+
+  /// No description provided for @localBridgePairingNewQr.
+  ///
+  /// In ja, this message translates to:
+  /// **'新しいQRコードを表示'**
+  String get localBridgePairingNewQr;
+
+  /// No description provided for @localBridgePairingUseLinkQr.
+  ///
+  /// In ja, this message translates to:
+  /// **'カメラアプリ・旧バージョン用のQRコード'**
+  String get localBridgePairingUseLinkQr;
+
+  /// No description provided for @localBridgePairingUseOneTimeQr.
+  ///
+  /// In ja, this message translates to:
+  /// **'アプリ内スキャナー用のQRコード'**
+  String get localBridgePairingUseOneTimeQr;
+
+  /// No description provided for @localBridgePairingLinkHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'このQRコードとリンクに含まれるのは接続先だけです。スマホに表示される6桁のコードを、この画面で入力してください。旧バージョンではAPIキーの入力が必要です。'**
+  String get localBridgePairingLinkHint;
+
+  /// No description provided for @localBridgePairingRequestTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'接続を求めている端末があります'**
+  String get localBridgePairingRequestTitle;
+
+  /// No description provided for @localBridgePairingRequestBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'自分の端末なら、表示されている6桁のコードを入力してください。'**
+  String get localBridgePairingRequestBody;
+
+  /// No description provided for @localBridgePairingCodeLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'6桁のコード'**
+  String get localBridgePairingCodeLabel;
+
+  /// No description provided for @localBridgePairingApprove.
+  ///
+  /// In ja, this message translates to:
+  /// **'許可'**
+  String get localBridgePairingApprove;
+
+  /// No description provided for @localBridgePairingReject.
+  ///
+  /// In ja, this message translates to:
+  /// **'拒否'**
+  String get localBridgePairingReject;
+
+  /// No description provided for @localBridgePairingMismatch.
+  ///
+  /// In ja, this message translates to:
+  /// **'このコードを表示している端末がありません。確認して、もう一度入力してください。'**
+  String get localBridgePairingMismatch;
+
+  /// No description provided for @localBridgePairingApproved.
+  ///
+  /// In ja, this message translates to:
+  /// **'{name} の接続を許可しました。'**
+  String localBridgePairingApproved(String name);
 
   /// No description provided for @guideMacHomebrewToggle.
   ///

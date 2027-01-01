@@ -42,6 +42,9 @@ class LocalBridgeCubit extends Cubit<LocalBridgeState> {
   final Duration restartTimeout;
   late LocalBridgeClient _client;
 
+  /// Client of the Bridge that is managed right now.
+  LocalBridgeClient get client => _client;
+
   /// Bumped when the port changes so late responses are dropped.
   int _generation = 0;
 

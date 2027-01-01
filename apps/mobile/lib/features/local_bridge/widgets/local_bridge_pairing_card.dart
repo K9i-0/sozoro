@@ -1,25 +1,35 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../settings/widgets/settings_tiles.dart';
+import '../data/local_bridge_client.dart';
 import '../data/local_bridge_models.dart';
+import '../state/local_bridge_pairing_cubit.dart';
+import 'pairing_requests_panel.dart';
 import '../../../widgets/app_toast.dart';
 import '../../../widgets/qr_code_view.dart';
 
 /// Pairing QR code for the addresses other devices can reach.
 ///
-/// The code carries the API key, so it stays hidden until asked for.
+/// The QR code carries a one-time secret for the scanner inside the app. The
+/// link, and the QR code for camera apps and older versions, carry only the
+/// address; the phone then shows a code to enter here.
 class LocalBridgePairingCard extends StatefulWidget {
   const LocalBridgePairingCard({
     super.key,
     required this.pairing,
+    required this.client,
     required this.canRotateApiKey,
     required this.onRotateApiKey,
     this.initiallyShowQr = false,
   });
 
   final LocalBridgePairing pairing;
+  final LocalBridgeClient Function() client;
   final bool canRotateApiKey;
   final VoidCallback? onRotateApiKey;
 
@@ -35,10 +45,41 @@ class _LocalBridgePairingCardState extends State<LocalBridgePairingCard> {
   int _selected = 0;
   late bool _showQr;
 
+  /// Show the address-only QR code instead of the one-time one.
+  bool _linkQr = false;
+  late final LocalBridgePairingCubit _cubit;
+
   @override
   void initState() {
     super.initState();
     _showQr = widget.initiallyShowQr;
+    _cubit = LocalBridgePairingCubit(client: () => widget.client());
+    _updateTicket();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_cubit.close());
+    super.dispose();
+  }
+
+  /// A one-time secret exists only while its QR code is on screen.
+  void _updateTicket() {
+    if (_showQr && !_linkQr && widget.pairing.token != null) {
+      unawaited(_cubit.showTicket());
+    } else {
+      _cubit.hideTicket();
+    }
+  }
+
+  void _toggleQr() {
+    setState(() => _showQr = !_showQr);
+    _updateTicket();
+  }
+
+  void _toggleLinkQr() {
+    setState(() => _linkQr = !_linkQr);
+    _updateTicket();
   }
 
   @override
@@ -46,6 +87,7 @@ class _LocalBridgePairingCardState extends State<LocalBridgePairingCard> {
     super.didUpdateWidget(oldWidget);
     if (widget.initiallyShowQr && !oldWidget.initiallyShowQr) {
       _showQr = true;
+      _updateTicket();
     }
   }
 
@@ -59,7 +101,13 @@ class _LocalBridgePairingCardState extends State<LocalBridgePairingCard> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      BlocBuilder<LocalBridgePairingCubit, LocalBridgePairingState>(
+        bloc: _cubit,
+        builder: _buildCard,
+      );
+
+  Widget _buildCard(BuildContext context, LocalBridgePairingState pairing) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
@@ -124,25 +172,30 @@ class _LocalBridgePairingCardState extends State<LocalBridgePairingCard> {
               ),
               if (_showQr) ...[
                 const SizedBox(height: 12),
-                Center(
-                  child: Container(
-                    key: const ValueKey('local_bridge_qr_code'),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
+                _PairingQr(
+                  connection: selected,
+                  pairing: pairing,
+                  // Without a key, or with an older Bridge, there is nothing
+                  // but the address.
+                  linkOnly: _linkQr || widget.pairing.token == null,
+                  onNewCode: () => unawaited(_cubit.showTicket()),
+                ),
+                if (pairing.supported == true && widget.pairing.token != null)
+                  TextButton(
+                    key: const ValueKey('local_bridge_qr_kind_button'),
+                    onPressed: _toggleLinkQr,
+                    child: Text(
+                      _linkQr
+                          ? l.localBridgePairingUseOneTimeQr
+                          : l.localBridgePairingUseLinkQr,
+                      textAlign: TextAlign.center,
                     ),
-                    child: QrCodeView(data: selected.deepLink, size: 220),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  l.localBridgePairingSensitive,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
+              ],
+              if (pairing.requests.isNotEmpty ||
+                  pairing.approvedDevice != null) ...[
+                const SizedBox(height: 12),
+                PairingRequestsPanel(state: pairing, cubit: _cubit),
               ],
               const SizedBox(height: 12),
               Wrap(
@@ -151,7 +204,7 @@ class _LocalBridgePairingCardState extends State<LocalBridgePairingCard> {
                 children: [
                   FilledButton.tonalIcon(
                     key: const ValueKey('local_bridge_toggle_qr_button'),
-                    onPressed: () => setState(() => _showQr = !_showQr),
+                    onPressed: _toggleQr,
                     icon: Icon(
                       _showQr
                           ? Icons.visibility_off_rounded
@@ -187,6 +240,85 @@ class _LocalBridgePairingCardState extends State<LocalBridgePairingCard> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _PairingQr extends StatelessWidget {
+  const _PairingQr({
+    required this.connection,
+    required this.pairing,
+    required this.linkOnly,
+    required this.onNewCode,
+  });
+
+  final LocalBridgeConnection connection;
+  final LocalBridgePairingState pairing;
+  final bool linkOnly;
+  final VoidCallback onNewCode;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final ticket = pairing.ticket;
+    final showLink = linkOnly || pairing.supported == false;
+
+    Widget note(String text) => Text(
+      text,
+      textAlign: TextAlign.center,
+      style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+    );
+
+    if (!showLink && (pairing.ticketRedeemed || pairing.ticketFailed)) {
+      return Column(
+        children: [
+          if (pairing.ticketRedeemed) ...[
+            Icon(Icons.check_circle_rounded, size: 40, color: cs.primary),
+            const SizedBox(height: 8),
+            Text(
+              l.localBridgePairingUsed,
+              key: const ValueKey('local_bridge_qr_used'),
+            ),
+            const SizedBox(height: 8),
+          ],
+          OutlinedButton.icon(
+            key: const ValueKey('local_bridge_new_qr_button'),
+            onPressed: onNewCode,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: Text(l.localBridgePairingNewQr),
+          ),
+        ],
+      );
+    }
+
+    final data = showLink
+        ? connection.deepLink
+        : ticket == null
+        ? null
+        : connection.oneTimeQrText(ticket.secret);
+    return Column(
+      children: [
+        Container(
+          key: const ValueKey('local_bridge_qr_code'),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: data == null
+              ? const SizedBox.square(dimension: 220)
+              : QrCodeView(data: data, size: 220),
+        ),
+        const SizedBox(height: 8),
+        if (!showLink)
+          note(l.localBridgePairingOneTime)
+        else if (pairing.supported == true)
+          note(l.localBridgePairingLinkHint)
+        else
+          note(l.localBridgePairingSensitive),
+      ],
     );
   }
 }

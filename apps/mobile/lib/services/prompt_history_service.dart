@@ -17,6 +17,7 @@ import '../utils/uuid_v4.dart';
 import 'bridge_service.dart';
 import 'database_service.dart';
 import 'machine_manager_service.dart';
+import 'pairing/bridge_key_proof.dart';
 import 'ssh_bridge_tunnel_service.dart';
 
 String _maxIso(String left, String right) =>
@@ -1068,7 +1069,7 @@ class PromptHistoryService {
     WebSocketChannel? channel;
 
     try {
-      channel = WebSocketChannel.connect(Uri.parse(target.bridgeUrl));
+      channel = BridgeKeyProof.connect(Uri.parse(target.bridgeUrl));
       final result = await performPromptHistorySyncHandshake(
         channel: channel,
         syncRequest: ClientMessage.syncPromptHistory(

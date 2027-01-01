@@ -4,6 +4,7 @@ import {
   readPairingSecret,
 } from "./bridge-auth.js";
 import {
+  bridgeCommand,
   buildConnectionUrl,
   printPairingInfo,
   type PairingConnection,
@@ -81,7 +82,84 @@ export async function fetchLocalPairing(
   }
 }
 
-export async function runQrCommand(port: number): Promise<number> {
+/** Call the management API of the Bridge on this machine. */
+export async function callLocalAdmin(
+  port: number,
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const secret = await readPairingSecret(pairingSecretPath(port));
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+    method,
+    headers: {
+      [PAIRING_SECRET_HEADER]: secret ?? "",
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(5000),
+  });
+  const json: unknown = await response.json().catch(() => null);
+  return {
+    status: response.status,
+    body:
+      json !== null && typeof json === "object"
+        ? (json as Record<string, unknown>)
+        : {},
+  };
+}
+
+type PairingSupport =
+  | { kind: "ticket"; ticket: { secret: string; expiresAt: number } }
+  | { kind: "code" }
+  /** The Bridge predates pairing: only the address and the key exist. */
+  | { kind: "old" }
+  | { kind: "failed"; message: string };
+
+/**
+ * What the running Bridge offers besides the API key. Only a 404 means an
+ * older Bridge; a timeout or any other answer is a failure to report, never a
+ * reason to fall back to the long-term key.
+ */
+async function pairingSupport(
+  port: number,
+  link: boolean,
+): Promise<PairingSupport> {
+  let status: number;
+  let body: Record<string, unknown>;
+  try {
+    ({ status, body } = link
+      ? await callLocalAdmin(port, "GET", "/admin/pairing/requests")
+      : await callLocalAdmin(port, "POST", "/admin/pairing/tickets"));
+  } catch {
+    return { kind: "failed", message: "it did not answer" };
+  }
+  if (status === 404) return { kind: "old" };
+  if (status !== 200) return { kind: "failed", message: `HTTP ${status}` };
+  if (link && Array.isArray(body.requests)) return { kind: "code" };
+  if (
+    !link &&
+    typeof body.secret === "string" &&
+    typeof body.expiresAt === "number"
+  ) {
+    return {
+      kind: "ticket",
+      ticket: { secret: body.secret, expiresAt: body.expiresAt },
+    };
+  }
+  return { kind: "failed", message: "invalid answer" };
+}
+
+export interface QrCommandOptions {
+  /** Show the address only, for the camera app and older app versions. */
+  link?: boolean;
+  showApiKey?: boolean;
+}
+
+export async function runQrCommand(
+  port: number,
+  options: QrCommandOptions = {},
+): Promise<number> {
   const result = await fetchLocalPairing(port);
   if (!result.ok) {
     console.error(`ERROR: ${result.message}`);
@@ -96,8 +174,20 @@ export async function runQrCommand(port: number): Promise<number> {
     return 1;
   }
 
+  const support: PairingSupport = pairing.token
+    ? await pairingSupport(port, options.link ?? false)
+    : { kind: "old" };
+  if (support.kind === "failed") {
+    console.error(
+      `ERROR: The running Bridge could not prepare pairing (${support.message}). Try again, or restart the Bridge.`,
+    );
+    return 1;
+  }
   await printPairingInfo({
-    auth: pairing.auth,
+    // Hides the code instructions, which an older Bridge cannot follow.
+    auth: support.kind === "old" ? "none" : pairing.auth,
+    port,
+    ...(support.kind === "ticket" ? { ticket: support.ticket } : {}),
     // Bridges before 1.104.0 return no per-connection deep link.
     connections: pairing.connections.map((connection) => ({
       ...connection,
@@ -108,9 +198,12 @@ export async function runQrCommand(port: number): Promise<number> {
     demoMode: false,
   });
 
-  if (pairing.token) {
-    // Desktop apps cannot scan the QR code; they take the key directly.
-    console.log(`  API key for desktop apps: ${pairing.token}\n`);
+  if (pairing.token && options.showApiKey) {
+    console.log(`  API key: ${pairing.token}\n`);
+  } else if (pairing.token) {
+    console.log(
+      `  ${support.kind === "old" ? "This older Bridge needs the API key as well. To show it" : "To type the API key instead"}: ${bridgeCommand("qr --show-api-key", port)}\n`,
+    );
   }
 
   if (pairing.auth === "none") {

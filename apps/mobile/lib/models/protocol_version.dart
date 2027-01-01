@@ -4,6 +4,11 @@ const legacyBridgeProtocolVersion = 1;
 const bridgeStableMajorSetupCommand = 'npx --yes sozoro-bridge@1 setup';
 const bridgeStableMajorQrCommand = 'npx --yes sozoro-bridge@1 qr';
 
+/// Lets the device that shows a pairing code connect.
+String bridgeStableMajorApproveCommand(int? port) =>
+    'npx --yes sozoro-bridge@1 approve'
+    '${port == null || port == 8765 ? '' : ' --port $port'}';
+
 enum ProtocolUpdateTarget { app, bridge, both }
 
 class ProtocolCompatibility {

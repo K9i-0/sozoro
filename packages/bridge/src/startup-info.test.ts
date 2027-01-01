@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockNetworkInterfaces = vi.fn();
@@ -15,8 +16,13 @@ vi.mock("qrcode", () => ({
   },
 }));
 
+const vectors = JSON.parse(
+  readFileSync(new URL("./pairing-vectors.json", import.meta.url), "utf8"),
+);
+
 const {
   buildConnectionUrl,
+  buildPairingQrText,
   buildPairingInfo,
   printStartupInfo,
   renderPairingInfo,
@@ -139,6 +145,36 @@ describe("startup-info", () => {
 
       expect(printed()).toContain("wss://example.com");
       expect(mockQrToString).toHaveBeenCalled();
+    });
+  });
+
+  describe("one-time QR codes", () => {
+    const ticket = { secret: "one-time", expiresAt: 0 };
+
+    it("hold the secret in text no other app can be opened with", async () => {
+      await printStartupInfo(8765, "0.0.0.0", "test-token", ticket);
+
+      const qr = String(mockQrToString.mock.calls[0][0]);
+      expect(qr).toMatch(/^1\*SOZORO\*one-time\*[\w-]+$/);
+      expect(() => new URL(qr)).toThrow();
+      expect(Buffer.from(qr.split("*")[3], "base64url").toString()).toBe(
+        "ws://192.168.1.20:8765",
+      );
+      expect(printed()).toContain("One-time QR code.");
+      expect(printed()).not.toContain("one-time");
+      expect(printed()).not.toContain("test-token");
+    });
+
+    it("are not used in demo mode", async () => {
+      process.env.BRIDGE_DEMO_MODE = "1";
+      await printStartupInfo(8765, "0.0.0.0", "test-token", ticket);
+      expect(String(mockQrToString.mock.calls[0][0])).toMatch(/^ccpocket:/);
+    });
+
+    it("match the format the app is tested with", () => {
+      expect(buildPairingQrText(vectors.qrUrl, vectors.ticketSecret)).toBe(
+        vectors.qrText,
+      );
     });
   });
 

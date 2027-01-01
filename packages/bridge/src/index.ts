@@ -13,7 +13,12 @@ import { ImageStore } from "./image-store.js";
 import { MediaStore } from "./media-store.js";
 import { UploadStore } from "./upload-store.js";
 import { GalleryStore } from "./gallery-store.js";
-import { buildPairingInfo, printStartupInfo } from "./startup-info.js";
+import {
+  bridgeCommand,
+  buildPairingInfo,
+  ONE_TIME_QR_NOTICE,
+  printStartupInfo,
+} from "./startup-info.js";
 import {
   apiKeyPath,
   isAuthorizedHttpRequest,
@@ -22,6 +27,9 @@ import {
   resolveApiKey,
   writePairingSecret,
 } from "./bridge-auth.js";
+import { CHALLENGE_PATH, ChallengeAuthenticator } from "./challenge-auth.js";
+import { PairingManager } from "./pairing.js";
+import { handlePairingRequest } from "./pairing-http.js";
 import { ProjectHistory } from "./project-history.js";
 import { WorkspaceStore } from "./workspace-store.js";
 import { getPackageName, getVersionInfo } from "./version.js";
@@ -120,6 +128,16 @@ export async function startServer() {
   // Keep the API key out of the
   // log buffer the management UI shows and copies.
   if (API_KEY) logBuffer.addSecret(API_KEY);
+  // A printed one-time QR code can be scanned from a copied log as well.
+  logBuffer.omit(ONE_TIME_QR_NOTICE);
+  const challenges = new ChallengeAuthenticator(API_KEY);
+  // Demo mode never hands out the key.
+  const pairing =
+    API_KEY && !process.env.BRIDGE_DEMO_MODE
+      ? new PairingManager(API_KEY, Date.now, (message) =>
+          console.log(`[pairing] ${message}`),
+        )
+      : null;
   switch (apiKeySource) {
     case "configured":
       console.log("[bridge] API key authentication enabled");
@@ -308,6 +326,7 @@ export async function startServer() {
         apiKeySource,
         safeMode,
         logs: logBuffer,
+        pairing,
         counts: () => ({
           sessions: wsServer?.sessionCount ?? 0,
           clients: wsServer?.clientCount ?? 0,
@@ -318,6 +337,9 @@ export async function startServer() {
     ) {
       return;
     }
+
+    // Devices without the API key ask for it here.
+    if (handlePairingRequest(req, res, pairing)) return;
 
     // CORS headers for Flutter Web clients
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -340,7 +362,17 @@ export async function startServer() {
       return;
     }
 
-    if (!isAuthorizedHttpRequest(req, API_KEY)) {
+    // Lets a client prove that it has the API key without sending it.
+    if (req.url === CHALLENGE_PATH && req.method === "GET") {
+      res.writeHead(200, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      });
+      res.end(JSON.stringify({ nonce: challenges.issue() }));
+      return;
+    }
+
+    if (!isAuthorizedHttpRequest(req, API_KEY, challenges)) {
       res.writeHead(401, {
         "Content-Type": "application/json",
         "WWW-Authenticate": "Bearer",
@@ -455,6 +487,7 @@ export async function startServer() {
     hiddenProjects: true,
     server: httpServer,
     apiKey: API_KEY,
+    challenges,
     allowedDirs: ALLOWED_DIRS,
     fileDownloadAllowAllPaths: process.env.BRIDGE_FILE_DOWNLOAD_ALLOW_ALL_PATHS === "1",
     imageStore,
@@ -515,12 +548,12 @@ export async function startServer() {
     console.warn(deprecationNotice);
   }
   if (process.stdout.isTTY || !API_KEY) {
-    printStartupInfo(PORT, HOST, API_KEY);
+    printStartupInfo(PORT, HOST, API_KEY, pairing?.createTicket());
   } else {
     // Background services write stdout to log files other users may read, so
     // the pairing QR code is only shown on demand.
     console.log(
-      `[bridge] Run \`npx --yes sozoro-bridge@1 qr${PORT === 8765 ? "" : ` --port ${PORT}`}\` on this machine to show the pairing QR code.`,
+      `[bridge] Run \`${bridgeCommand("qr", PORT)}\` on this machine to show the pairing QR code.`,
     );
   }
 

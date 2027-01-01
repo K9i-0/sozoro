@@ -10,6 +10,7 @@ import 'package:ccpocket/services/connection_url_parser.dart';
 import 'package:ccpocket/services/machine_manager_service.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:ccpocket/widgets/qr_code_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -90,7 +91,83 @@ Future<void> pumpScreen(
 
 Finder key(String value) => find.byKey(ValueKey(value));
 
+String qrData(WidgetTester tester) =>
+    tester.widget<QrCodeView>(find.byType(QrCodeView)).data;
+
 void main() {
+  group('pairing with a Bridge that hands out its key', () {
+    testWidgets('the QR code holds a one-time secret and is renewed', (
+      tester,
+    ) async {
+      final bridge = FakeLocalBridge()..pairingSupported = true;
+      await pumpScreen(tester, bridge);
+      expect(bridge.ticketsIssued, 0);
+      await tester.tap(key('local_bridge_toggle_qr_button'));
+      await tester.pumpAndSettle();
+      expect(qrData(tester), startsWith('1*SOZORO*AAAAAAAAAAAAAAAAAAAAA1*'));
+      expect(find.textContaining('10 minutes'), findsOneWidget);
+
+      // The Bridge restarted: the old secret is worthless.
+      bridge.ticketState = 'unknown';
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(qrData(tester), startsWith('1*SOZORO*AAAAAAAAAAAAAAAAAAAAA2*'));
+
+      bridge.ticketState = 'redeemed';
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.byType(QrCodeView), findsNothing);
+      expect(key('local_bridge_qr_used'), findsOneWidget);
+      await tester.tap(key('local_bridge_new_qr_button'));
+      await tester.pumpAndSettle();
+      expect(qrData(tester), startsWith('1*SOZORO*AAAAAAAAAAAAAAAAAAAAA3*'));
+
+      await tester.tap(key('local_bridge_qr_kind_button'));
+      await tester.pumpAndSettle();
+      expect(
+        qrData(tester),
+        'ccpocket://connect?url=ws%3A%2F%2F100.64.0.1%3A8765',
+      );
+    });
+
+    testWidgets('a waiting device is allowed with the code it shows', (
+      tester,
+    ) async {
+      final bridge = FakeLocalBridge()..pairingSupported = true;
+      await pumpScreen(tester, bridge);
+      expect(key('local_bridge_pairing_requests'), findsNothing);
+      bridge.pairingRequests = [
+        {'id': 'r1', 'deviceName': 'Phone', 'address': '192.168.1.7'},
+      ];
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.text('Phone · 192.168.1.7'), findsOneWidget);
+
+      await tester.enterText(key('local_bridge_pairing_code_input'), '000 000');
+      await tester.pump();
+      await tester.tap(key('local_bridge_pairing_approve_button'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No waiting device'), findsOneWidget);
+
+      await tester.enterText(key('local_bridge_pairing_code_input'), '123 456');
+      await tester.pump();
+      await tester.tap(key('local_bridge_pairing_approve_button'));
+      await tester.pumpAndSettle();
+      expect(key('local_bridge_pairing_approved'), findsOneWidget);
+      expect(key('local_bridge_pairing_code_input'), findsNothing);
+    });
+
+    testWidgets('an older Bridge keeps the address-only QR code', (
+      tester,
+    ) async {
+      await pumpScreen(tester, FakeLocalBridge());
+      await tester.tap(key('local_bridge_toggle_qr_button'));
+      await tester.pumpAndSettle();
+      expect(qrData(tester), startsWith('ccpocket://connect?url='));
+      expect(key('local_bridge_qr_kind_button'), findsNothing);
+    });
+  });
+
   testWidgets('shows status, pairing, tools and settings', (tester) async {
     await pumpScreen(tester, FakeLocalBridge());
 

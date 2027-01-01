@@ -18,6 +18,7 @@ import {
 } from "./bridge-config.js";
 import type { LogBuffer } from "./log-buffer.js";
 import { readBrandEnv } from "./env.js";
+import type { PairingManager } from "./pairing.js";
 
 /**
  * Local management API (`/admin/*`) used by the desktop app on the same
@@ -65,6 +66,8 @@ export interface AdminContext {
   /** The saved settings were ignored for this run. */
   safeMode?: boolean;
   logs: LogBuffer;
+  /** Null when there is no key to hand out (auth off, demo mode). */
+  pairing?: PairingManager | null;
   counts: () => { sessions: number; clients: number };
   /**
    * Apply what the running Bridge can take from the saved settings, and
@@ -224,6 +227,13 @@ async function route(
       return;
     }
 
+    case "POST /admin/pairing/tickets":
+    case "GET /admin/pairing/requests":
+    case "POST /admin/pairing/approve":
+    case "POST /admin/pairing/reject":
+      await routePairing(key, req, res, ctx.pairing ?? null, url);
+      return;
+
     case "GET /admin/logs": {
       const limit = Number(url.searchParams.get("limit") ?? "500");
       sendJson(res, 200, {
@@ -237,4 +247,51 @@ async function route(
     default:
       sendJson(res, 404, { error: "not_found" });
   }
+}
+
+/**
+ * Pairing new devices (docs/design/secure-pairing.md). Approving one hands out
+ * the API key, so like the rest of `/admin` this is for this machine only.
+ */
+async function routePairing(
+  key: string,
+  req: IncomingMessage,
+  res: ServerResponse,
+  pairing: PairingManager | null,
+  url: URL,
+): Promise<void> {
+  if (!pairing) {
+    sendJson(res, 409, { error: "pairing_unavailable" });
+    return;
+  }
+  if (key === "POST /admin/pairing/tickets") {
+    sendJson(res, 200, pairing.createTicket());
+    return;
+  }
+  if (key === "GET /admin/pairing/requests") {
+    const ticket = url.searchParams.get("ticket");
+    sendJson(res, 200, {
+      requests: pairing.pending(),
+      ...(ticket === null ? {} : { ticket: pairing.ticketStatus(ticket) }),
+    });
+    return;
+  }
+  let body: { code?: unknown; id?: unknown } | null = null;
+  try {
+    const parsed = await readJsonBody(req);
+    if (parsed !== null && typeof parsed === "object") body = parsed;
+  } catch {
+    // Answered below.
+  }
+  if (key === "POST /admin/pairing/approve" && typeof body?.code === "string") {
+    const device = pairing.approve(body.code);
+    if (device) sendJson(res, 200, { device });
+    else sendJson(res, 409, { error: "code_mismatch" });
+    return;
+  }
+  if (key === "POST /admin/pairing/reject" && typeof body?.id === "string") {
+    sendJson(res, 200, { rejected: pairing.reject(body.id) });
+    return;
+  }
+  sendJson(res, 400, { error: "invalid_body" });
 }
