@@ -3,29 +3,44 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/messages.dart';
 import '../../../theme/app_theme.dart';
+import '../../../widgets/app_spinner.dart';
 import '../../../widgets/user_message_label.dart';
+import '../../chat_session/state/older_history.dart';
 
 /// Bottom sheet that lists all user messages as a message history.
 ///
 /// Provides two actions per message:
 /// - Tap message → [onScrollToMessage] (scroll chat to that position)
 /// - Tap rewind icon → [onRewindMessage] (only for messages with UUID)
+///
+/// The list has only the messages loaded so far. [onLoadOlder] adds the ones
+/// before them, and [onReload] those of a [DroppedHistoryRowMessage] among the
+/// [messages].
 class UserMessageHistorySheet extends StatelessWidget {
-  final List<UserChatEntry> messages;
+  final List<ChatEntry> messages;
   final void Function(UserChatEntry message) onScrollToMessage;
   final void Function(UserChatEntry message)? onRewindMessage;
+  final OlderHistoryStatus olderHistory;
+  final VoidCallback? onLoadOlder;
+  final void Function(int pageStart)? onReload;
 
   const UserMessageHistorySheet({
     super.key,
     required this.messages,
     required this.onScrollToMessage,
     this.onRewindMessage,
+    this.olderHistory = OlderHistoryStatus.idle,
+    this.onLoadOlder,
+    this.onReload,
   });
 
   @override
   Widget build(BuildContext context) {
     final appColors = Theme.of(context).extension<AppColors>()!;
     final colorScheme = Theme.of(context).colorScheme;
+    final hasOlder = onLoadOlder != null;
+    final count = messages.whereType<UserChatEntry>().length;
+    final isComplete = !hasOlder && count == messages.length;
 
     return DraggableScrollableSheet(
       initialChildSize: 0.6,
@@ -64,7 +79,8 @@ class UserMessageHistorySheet extends StatelessWidget {
                   ),
                   const Spacer(),
                   Text(
-                    '${messages.length} message${messages.length == 1 ? '' : 's'}',
+                    '$count${isComplete ? '' : '+'} '
+                    'message${count == 1 && isComplete ? '' : 's'}',
                     style: Theme.of(context).textTheme.bodySmall
                         ?.copyWith(color: appColors.subtleText),
                   ),
@@ -75,7 +91,7 @@ class UserMessageHistorySheet extends StatelessWidget {
             const Divider(height: 1),
 
             // Message list
-            if (messages.isEmpty)
+            if (messages.isEmpty && !hasOlder)
               Expanded(
                 child: Center(
                   child: Column(
@@ -108,17 +124,34 @@ class UserMessageHistorySheet extends StatelessWidget {
                 child: ListView.separated(
                   controller: scrollController,
                   padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemCount: messages.length,
+                  itemCount: messages.length + (hasOlder ? 1 : 0),
                   separatorBuilder: (_, _) =>
                       const Divider(height: 1, indent: 56),
                   itemBuilder: (context, index) {
+                    if (index == messages.length) {
+                      return _LoadOlderTile(
+                        key: const ValueKey('message_history_load_older'),
+                        status: olderHistory,
+                        onLoad: onLoadOlder,
+                      );
+                    }
                     // Show newest first
                     final msg = messages[messages.length - 1 - index];
+                    if (msg is! UserChatEntry) {
+                      final page =
+                          (msg as ServerChatEntry).message
+                              as DroppedHistoryRowMessage;
+                      return _LoadOlderTile(
+                        key: ValueKey('message_history_gap_${page.pageStart}'),
+                        status: olderHistory,
+                        onLoad: () => onReload?.call(page.pageStart),
+                      );
+                    }
                     final canRewind =
                         onRewindMessage != null && msg.messageUuid != null;
                     return _MessageTile(
                       message: msg,
-                      index: messages.length - index,
+                      index: isComplete ? count - index : null,
                       canRewind: canRewind,
                       onTap: () {
                         Navigator.of(context).pop();
@@ -141,9 +174,43 @@ class UserMessageHistorySheet extends StatelessWidget {
   }
 }
 
+class _LoadOlderTile extends StatelessWidget {
+  const _LoadOlderTile({super.key, required this.status, required this.onLoad});
+
+  final OlderHistoryStatus status;
+  final VoidCallback? onLoad;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final loading =
+        status == OlderHistoryStatus.loadingOlder ||
+        status == OlderHistoryStatus.reloading;
+    final failed =
+        status == OlderHistoryStatus.failedOlder ||
+        status == OlderHistoryStatus.failedReload;
+    return ListTile(
+      dense: true,
+      enabled: !loading,
+      leading: SizedBox.square(
+        dimension: 32,
+        child: Center(
+          child: loading
+              ? const AppSpinner(size: 16, strokeWidth: 2)
+              : Icon(failed ? Icons.refresh : Icons.expand_more, size: 18),
+        ),
+      ),
+      title: Text(failed ? l.transcriptLoadFailed : l.transcriptLoadOlder),
+      onTap: onLoad,
+    );
+  }
+}
+
 class _MessageTile extends StatelessWidget {
   final UserChatEntry message;
-  final int index;
+
+  /// Null while it is not known how many messages come before.
+  final int? index;
   final bool canRewind;
   final VoidCallback onTap;
   final VoidCallback? onRewind;
@@ -169,13 +236,19 @@ class _MessageTile extends StatelessWidget {
       leading: CircleAvatar(
         radius: 16,
         backgroundColor: colorScheme.surfaceContainerHigh,
-        child: Text(
-          '#$index',
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: appColors.subtleText,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
+        child: index == null
+            ? Icon(
+                Icons.chat_bubble_outline,
+                size: 14,
+                color: appColors.subtleText,
+              )
+            : Text(
+                '#$index',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: appColors.subtleText,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
       ),
       title: Text(
         userMessageLabel(message, AppLocalizations.of(context)),

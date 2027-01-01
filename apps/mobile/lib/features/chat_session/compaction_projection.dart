@@ -1,40 +1,53 @@
+import '../../models/chat_display_filter.dart';
 import '../../models/messages.dart';
+import 'lite_mode_projection.dart';
+import 'state/older_history.dart';
 
-/// Chat rows after context compaction: only the latest compaction boundary
-/// and what follows it. Earlier messages stay in the session state (rewind
-/// and edit use them) and are reachable from the boundary card.
+const olderHistoryRowKey = 'older_history';
+
+/// The rows of the chat list, oldest first.
 ///
-/// Without a boundary, [olderHistoryAvailable] adds an older-history card
-/// for messages dropped from the live window. [compacting] appends a
-/// progress row. Applied before the performance-mode projection.
-List<ChatEntry> compactionVisibleEntries(
+/// [OlderHistory] pages come before [entries], and a marker before those while
+/// [olderHistoryAvailable], even when a [filter] hides every other row.
+/// [compacting] appends a progress row.
+///
+/// The `olderKeys` identify the rows before [entries].
+({List<ChatEntry> entries, List<String> olderKeys}) chatTimeline(
   List<ChatEntry> entries, {
+  OlderHistory olderHistory = const OlderHistory(),
   required bool olderHistoryAvailable,
   required bool compacting,
+  ChatDisplayFilter filter = ChatDisplayFilter.all,
 }) {
-  final boundary = entries.lastIndexWhere(
-    (entry) =>
-        entry is ServerChatEntry && entry.message is ContextCompactionMessage,
-  );
-  var visible = entries;
-  if (boundary > 0) {
-    visible = entries.sublist(boundary);
-  } else if (boundary < 0 && olderHistoryAvailable) {
-    // A Bridge display filter can remove every row in the retained window.
-    visible = [
+  final latest = liteModeEntries(entries, filter: filter);
+  if (!olderHistoryAvailable && olderHistory.isEmpty && !compacting) {
+    return (entries: latest, olderKeys: const []);
+  }
+  final rows = <ChatEntry>[];
+  final keys = <String>[];
+  if (olderHistoryAvailable) {
+    keys.add(olderHistoryRowKey);
+    rows.add(
       ServerChatEntry(
         const OlderHistoryMarkerMessage(),
-        timestamp: entries.firstOrNull?.timestamp,
+        timestamp: (olderHistory.entries.firstOrNull ?? entries.firstOrNull)
+            ?.timestamp,
       ),
-      ...entries,
-    ];
+    );
   }
-  if (!compacting) return visible;
-  return [
-    ...visible,
-    ServerChatEntry(
-      const ContextCompactingMessage(),
-      timestamp: visible.isEmpty ? null : visible.last.timestamp,
-    ),
-  ];
+  for (final page in olderHistory.pages) {
+    final older = page.rows(filter);
+    rows.addAll(older.entries);
+    keys.addAll(older.keys);
+  }
+  rows.addAll(latest);
+  if (compacting) {
+    rows.add(
+      ServerChatEntry(
+        const ContextCompactingMessage(),
+        timestamp: rows.lastOrNull?.timestamp,
+      ),
+    );
+  }
+  return (entries: rows, olderKeys: keys);
 }

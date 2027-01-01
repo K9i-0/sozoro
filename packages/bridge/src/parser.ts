@@ -315,6 +315,11 @@ export type ClientMessage =
       sessionPerformanceModes?: Record<string, boolean>;
       performanceFilter?: PerformanceFilter;
       sessionPerformanceFilters?: Record<string, PerformanceFilter>;
+      /**
+       * The client loads older messages itself (`get_session_transcript`), so
+       * the restored history it gets is limited to this many newest rows.
+       */
+      historyWindow?: number;
     }
   | {
       type: "start";
@@ -1453,6 +1458,8 @@ export type ServerMessage =
       claudeSessionId: string;
       sessionId: string;
       messages: unknown[];
+      /** Only the newest rows were sent, see `historyWindow`. */
+      olderHistoryAvailable?: boolean;
     }
   | {
       type: "project_setup_result";
@@ -1503,7 +1510,7 @@ export type ServerMessage =
   | {
       type: "history";
       messages: ServerMessage[];
-      /** Older messages were dropped from the in-memory history window. */
+      /** Older messages exist that are not in this one. */
       olderHistoryAvailable?: boolean;
     }
   | ContextCompactionMessage
@@ -2544,6 +2551,10 @@ export function parseClientMessage(data: string): ClientMessage | null {
             Array.isArray(msg.sessionPerformanceFilters) ||
             Object.values(msg.sessionPerformanceFilters).some((value) => !isPerformanceFilter(value))
           )
+        ) return null;
+        if (
+          msg.historyWindow !== undefined &&
+          (!Number.isInteger(msg.historyWindow) || Number(msg.historyWindow) < 1)
         ) return null;
         if (msg.appVersion !== undefined && typeof msg.appVersion !== "string")
           return null;

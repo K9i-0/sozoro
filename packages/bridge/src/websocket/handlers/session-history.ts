@@ -47,8 +47,8 @@ export async function handleGetHistory(
 
     const splitPastHistory =
       session.pastMessages && session.pastMessages.length > 0
-        ? await splitPastHistoryMessages(server, session)
-        : { pastMessages: [], historyMessages: [] };
+        ? await splitPastHistoryMessages(server, ws, session)
+        : { pastMessages: [], historyMessages: [], olderHistoryAvailable: false };
     // Send past conversation from disk (resume) before in-memory history
     if (splitPastHistory.pastMessages.length > 0) {
       server.send(ws, {
@@ -56,6 +56,9 @@ export async function handleGetHistory(
         claudeSessionId: session.claudeSessionId ?? msg.sessionId,
         sessionId: msg.sessionId,
         messages: splitPastHistory.pastMessages,
+        ...(splitPastHistory.olderHistoryAvailable
+          ? { olderHistoryAvailable: true }
+          : {}),
       } as Record<string, unknown>);
     }
     server.send(ws, {
@@ -260,13 +263,16 @@ export async function handleGetHistoryDelta(
     }
     if (session.pastMessages && session.pastMessages.length > 0) {
       const splitPastHistory =
-        await splitPastHistoryMessages(server, session);
+        await splitPastHistoryMessages(server, ws, session);
       if (splitPastHistory.pastMessages.length > 0) {
         server.send(ws, {
           type: "past_history",
           claudeSessionId: session.claudeSessionId ?? msg.sessionId,
           sessionId: msg.sessionId,
           messages: splitPastHistory.pastMessages,
+          ...(splitPastHistory.olderHistoryAvailable
+            ? { olderHistoryAvailable: true }
+            : {}),
         } as Record<string, unknown>);
       }
     }

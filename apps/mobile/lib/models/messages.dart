@@ -1745,6 +1745,7 @@ sealed class ServerMessage {
         messages: (json['messages'] as List)
             .map((m) => PastMessage.fromJson(m as Map<String, dynamic>))
             .toList(),
+        olderHistoryAvailable: json['olderHistoryAvailable'] as bool? ?? false,
       ),
       'gallery_list' => GalleryListMessage(
         images: (json['images'] as List)
@@ -3127,11 +3128,30 @@ class OlderHistoryMarkerMessage implements ServerMessage {
   const OlderHistoryMarkerMessage();
 }
 
+/// Local placeholder for a row of older history that was dropped from memory
+/// again; never received from the wire.
+class DroppedHistoryRowMessage implements ServerMessage {
+  const DroppedHistoryRowMessage({
+    required this.pageStart,
+    this.showsProgress = false,
+  });
+
+  /// Where its page starts in the transcript.
+  final int pageStart;
+
+  /// One in a few rows does, which is enough to always see one.
+  final bool showsProgress;
+}
+
 /// Local trailing row while the session status is `compacting`; never
 /// received from the wire.
 class ContextCompactingMessage implements ServerMessage {
   const ContextCompactingMessage();
 }
+
+/// How many messages a chat opens with and how many one more page adds.
+/// Also told to the Bridge, which then does not send more than that.
+const chatHistoryPageSize = 200;
 
 /// Request id prefix of `get_session_transcript`; responses and errors with
 /// it belong to the transcript screen, not the chat.
@@ -4168,9 +4188,13 @@ class RecentSessionsMessage implements ServerMessage {
 class PastHistoryMessage implements ServerMessage {
   final String claudeSessionId;
   final List<PastMessage> messages;
+
+  /// The Bridge sent only the newest messages.
+  final bool olderHistoryAvailable;
   const PastHistoryMessage({
     required this.claudeSessionId,
     required this.messages,
+    this.olderHistoryAvailable = false,
   });
 }
 
@@ -7525,6 +7549,7 @@ class ClientMessage {
     Map<String, bool> sessionPerformanceModes = const {},
     Map<String, bool>? performanceFilter,
     Map<String, Map<String, bool>>? sessionPerformanceFilters,
+    int? historyWindow,
     String? appVersion,
     int protocolVersion = appProtocolMaxVersion,
     int minimumProtocolVersion = appProtocolMinVersion,
@@ -7563,6 +7588,7 @@ class ClientMessage {
       'sessionPerformanceModes': sessionPerformanceModes,
       'performanceFilter': ?performanceFilter,
       'sessionPerformanceFilters': ?sessionPerformanceFilters,
+      'historyWindow': ?historyWindow,
       'protocolVersion': protocolVersion,
       'minimumProtocolVersion': minimumProtocolVersion,
       'appVersion': ?appVersion,
@@ -8058,14 +8084,12 @@ class ClientMessage {
     required String sessionId,
     required String requestId,
     int? beforeIndex,
-    bool untilLatestCompaction = false,
     int? limit,
   }) => ClientMessage._(<String, dynamic>{
     'type': 'get_session_transcript',
     'sessionId': sessionId,
     'requestId': requestId,
     'beforeIndex': ?beforeIndex,
-    if (untilLatestCompaction) 'untilLatestCompaction': true,
     'limit': ?limit,
   });
 

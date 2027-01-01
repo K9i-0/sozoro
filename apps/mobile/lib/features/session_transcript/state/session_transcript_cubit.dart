@@ -7,11 +7,11 @@ import '../../../models/messages.dart';
 import '../../../models/subagent_ref.dart';
 import '../../../services/chat_message_handler.dart';
 import '../../chat_session/state/chat_session_cubit.dart';
+import '../../chat_session/state/older_history.dart';
 import 'session_transcript_state.dart';
 
 /// Pages the full session transcript (`get_session_transcript`) for the
-/// read-only transcript screen. Only an intact timeline can safely stop at
-/// compaction. A trimmed timeline needs the entire tail after that point too.
+/// read-only transcript screen.
 ///
 /// With [subagent] it pages the conversation of that sub-agent instead
 /// (`get_subagent_transcript`), and reads it again while [isWorking].
@@ -20,7 +20,6 @@ class SessionTranscriptCubit extends Cubit<SessionTranscriptState> {
     required Stream<ServerMessage> messages,
     required this.send,
     required this.sessionId,
-    required this.untilLatestCompaction,
     this.pageSize = 200,
     this.timeout = const Duration(seconds: 30),
     this.chat,
@@ -35,7 +34,6 @@ class SessionTranscriptCubit extends Cubit<SessionTranscriptState> {
   }
 
   final String sessionId;
-  final bool untilLatestCompaction;
   final int pageSize;
   final Duration timeout;
 
@@ -153,7 +151,6 @@ class SessionTranscriptCubit extends Cubit<SessionTranscriptState> {
         // Include the first already loaded row. An active provider can
         // regroup old rows while the user is reading a page.
         beforeIndex: older ? state.startIndex + 1 : null,
-        untilLatestCompaction: !older && untilLatestCompaction,
         limit: older ? pageSize + 1 : pageSize,
       ),
     );
@@ -179,7 +176,10 @@ class SessionTranscriptCubit extends Cubit<SessionTranscriptState> {
             _fail();
             return;
           }
-          if (!_sameRow(_firstLoaded, message.messages.last)) {
+          final first = _firstLoaded;
+          if (first == null ||
+              transcriptRowHash(first) !=
+                  transcriptRowHash(message.messages.last)) {
             // Indices have shifted. Keep the displayed page until the user
             // retries, then start with a fresh range instead of splicing it.
             _restartOnRetry = true;
@@ -226,34 +226,12 @@ class SessionTranscriptCubit extends Cubit<SessionTranscriptState> {
     }
   }
 
-  bool _sameRow(PastMessage? a, PastMessage b) {
-    if (a == null ||
-        a.role != b.role ||
-        a.uuid != b.uuid ||
-        a.toolUseId != b.toolUseId ||
-        a.content.length != b.content.length ||
-        a.compaction?.summary != b.compaction?.summary ||
-        a.recap?.content != b.recap?.content) {
-      return false;
-    }
-    for (var i = 0; i < a.content.length; i++) {
-      final same = switch ((a.content[i], b.content[i])) {
-        (TextContent a, TextContent b) => a.text == b.text,
-        (ToolUseContent a, ToolUseContent b) => a.id == b.id,
-        (ThinkingContent a, ThinkingContent b) => a.thinking == b.thinking,
-        _ => false,
-      };
-      if (!same) return false;
-    }
-    return true;
-  }
-
   static const _deepEquality = DeepCollectionEquality();
 
   bool _isUnchanged(PastMessage a, PastMessage b) {
     Iterable<Map<String, dynamic>> inputs(PastMessage row) =>
         row.content.whereType<ToolUseContent>().map((tool) => tool.input);
-    return _sameRow(a, b) &&
+    return transcriptRowHash(a) == transcriptRowHash(b) &&
         a.toolResultContent == b.toolResultContent &&
         _deepEquality.equals(inputs(a).toList(), inputs(b).toList());
   }

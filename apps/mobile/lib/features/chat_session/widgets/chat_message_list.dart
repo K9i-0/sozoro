@@ -40,15 +40,16 @@ import '../../file_peek/file_peek_sheet.dart';
 import '../../file_peek/local_file_actions.dart';
 import '../../message_images/message_images_screen.dart';
 import '../permission_transcript.dart';
-import '../lite_mode_projection.dart';
 import '../state/chat_session_cubit.dart';
 import '../state/chat_session_state.dart';
+import '../state/older_history.dart';
 import '../state/streaming_state.dart';
 import '../../../utils/exit_plan_text.dart';
 import '../state/streaming_state_cubit.dart';
 import 'maintain_reading_position_physics.dart';
 import 'floating_composer_layout.dart';
 import 'message_navigation.dart';
+import 'older_history_row.dart';
 import '../../../widgets/chat_chrome_visibility.dart';
 
 @visibleForTesting
@@ -676,10 +677,16 @@ class _ChatMessageListState extends State<ChatMessageList> {
   final _generatedImageItemCache =
       <GeneratedImageItemCacheKey, GeneratedImagePreviewItem>{};
   List<ChatEntry>? _projectionSource;
+  List<OlderHistoryPage>? _projectionOlderPages;
   bool? _projectionOlderHistory;
   bool? _projectionCompacting;
   ChatDisplayFilter? _projectionFilter;
   List<ChatEntry>? _projectedEntries;
+  List<String> _olderEntryKeys = const [];
+
+  final _historyScroll = HistoryScroll();
+  bool _isRestoringAnchor = false;
+  bool _hasReadHistory = false;
 
   ChatDisplayFilter get _effectiveDisplayFilter =>
       widget.displayFilter ??
@@ -692,9 +699,10 @@ class _ChatMessageListState extends State<ChatMessageList> {
       widget.scrollController.hasClients &&
       widget.scrollController.position.isScrollingNotifier.value;
 
-  /// Rows to display: compaction folding first, then display filter.
+  /// Rows to display, see [chatTimeline].
   List<ChatEntry> _displayEntries({
     required List<ChatEntry> entries,
+    required OlderHistory olderHistory,
     required bool olderHistoryAvailable,
     required ProcessStatus status,
   }) {
@@ -702,30 +710,32 @@ class _ChatMessageListState extends State<ChatMessageList> {
     final filter = _effectiveDisplayFilter;
     if (_projectedEntries == null ||
         !listEquals(_projectionSource, entries) ||
+        !identical(_projectionOlderPages, olderHistory.pages) ||
         _projectionOlderHistory != olderHistoryAvailable ||
         _projectionCompacting != compacting ||
         _projectionFilter != filter) {
       _projectionSource = entries;
+      _projectionOlderPages = olderHistory.pages;
       _projectionOlderHistory = olderHistoryAvailable;
       _projectionCompacting = compacting;
       _projectionFilter = filter;
-      final folded = compactionVisibleEntries(
+      final timeline = chatTimeline(
         entries,
+        olderHistory: olderHistory,
         olderHistoryAvailable: olderHistoryAvailable,
         compacting: compacting,
+        filter: filter,
       );
-      _projectedEntries = filter.isFiltered
-          ? liteModeEntries(folded, filter: filter)
-          : folded;
+      _projectedEntries = timeline.entries;
+      _olderEntryKeys = timeline.olderKeys;
     }
     return _projectedEntries!;
   }
 
-  void _openTranscript({required bool untilLatestCompaction}) {
+  void _openTranscript() {
     openSessionTranscript(
       context,
       sessionId: widget.sessionId,
-      untilLatestCompaction: untilLatestCompaction,
       httpBaseUrl: widget.httpBaseUrl,
       isCodex: widget.isCodex,
       liteMode: _effectiveDisplayFilter.isFiltered,
@@ -829,6 +839,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
     _selectionController.dispose();
     _detachLayoutAnchorCorrection(widget.scrollController);
     widget.scrollToUserEntry?.removeListener(_onScrollToUserEntry);
+    _historyScroll.dispose();
     super.dispose();
   }
 
@@ -869,6 +880,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
     final state = context.read<ChatSessionCubit>().state;
     final entries = _displayEntries(
       entries: state.entries,
+      olderHistory: state.olderHistory,
       olderHistoryAvailable: state.olderHistoryAvailable,
       status: state.status,
     );
@@ -922,6 +934,12 @@ class _ChatMessageListState extends State<ChatMessageList> {
     final viewportCenter = viewport.size.height / 2;
     for (final tagState in widget.scrollController.tagMap.values) {
       if (!tagState.mounted) continue;
+      // The messages these stand for appear in their place.
+      if (tagState.widget.child case _LayoutSizeReporter(
+        child: OlderHistoryRow(),
+      )) {
+        continue;
+      }
       final renderObject = tagState.context.findRenderObject();
       if (renderObject is! RenderBox ||
           !renderObject.attached ||
@@ -1034,7 +1052,27 @@ class _ChatMessageListState extends State<ChatMessageList> {
       position.minScrollExtent,
       position.maxScrollExtent,
     );
+    _isRestoringAnchor = true;
     widget.scrollController.jumpTo(target);
+    _isRestoringAnchor = false;
+  }
+
+  void _onScroll(ScrollNotification notification) {
+    if (notification.depth != 0) return;
+    final cubit = context.read<ChatSessionCubit>();
+    cubit.isReadingHistory = _isReadingHistory;
+    if (_isReadingHistory) _hasReadHistory = true;
+    if (notification case ScrollUpdateNotification(scrollDelta: final delta?)
+        when delta != 0 && !_isRestoringAnchor) {
+      _historyScroll.moved(toNewest: delta < 0);
+    }
+    if (notification is! ScrollEndNotification) return;
+    _scheduleAnchorMeasurement(ignoreCurrentScrollingFlag: true);
+    if (!_isReadingHistory && _hasReadHistory) {
+      _hasReadHistory = false;
+      _historyScroll.moved(toNewest: false);
+      cubit.releaseOlderHistory();
+    }
   }
 
   double? _pendingAnchorCorrection() {
@@ -1193,6 +1231,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
     final hiddenToolUseIds = sessionSlice.hiddenToolUseIds;
     final allEntries = _displayEntries(
       entries: sessionSlice.entries,
+      olderHistory: sessionSlice.olderHistory,
       olderHistoryAvailable: sessionSlice.olderHistoryAvailable,
       status: sessionSlice.status,
     );
@@ -1323,10 +1362,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
         child: NotificationListener<ScrollNotification>(
           onNotification: (notification) {
             dismissChatKeyboardOnScroll(context, notification);
-            if (notification.depth == 0 &&
-                notification is ScrollEndNotification) {
-              _scheduleAnchorMeasurement(ignoreCurrentScrollingFlag: true);
-            }
+            _onScroll(notification);
             return false;
           },
           child: _ViewportResizeObserver(
@@ -1449,7 +1485,19 @@ class _ChatMessageListState extends State<ChatMessageList> {
                     final imageItems =
                         derivedData.imageItemsByAnchor[entryIndex];
                     final Widget child;
-                    if (imageItems != null) {
+                    if (entry case ServerChatEntry(
+                      message: OlderHistoryMarkerMessage() ||
+                          DroppedHistoryRowMessage(),
+                    )) {
+                      child = OlderHistoryRow(
+                        dropped: switch (entry.message) {
+                          final DroppedHistoryRowMessage row => row,
+                          _ => null,
+                        },
+                        scroll: _historyScroll,
+                        onOpenTranscript: _openTranscript,
+                      );
+                    } else if (imageItems != null) {
                       child = GeneratedImageChatGroup(items: imageItems);
                     } else if (derivedData.imageGroupMemberIndices.contains(
                       entryIndex,
@@ -1497,12 +1545,6 @@ class _ChatMessageListState extends State<ChatMessageList> {
                             .contains(entryIndex),
                         permissionTranscriptStatus: permissionTranscriptStatus,
                         hiddenToolUseIds: effectiveHiddenToolUseIds,
-                        // A trimmed window can start well after compaction,
-                        // even when an older past_history contains a marker.
-                        onOpenTranscript: () => _openTranscript(
-                          untilLatestCompaction:
-                              !sessionSlice.olderHistoryAvailable,
-                        ),
                         onFileTap: _openFilePeek,
                         onImageTap: (user) {
                           final claudeSessionId = context
@@ -1568,7 +1610,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
       final previousEntries = _derivedEntries;
       if (previousEntries != null &&
           listEquals(previousEntries, entries) &&
-          listEquals(_derivedSourceEntries, sessionSlice.entries) &&
+          listEquals(_derivedSourceEntries, sessionSlice.loadedEntries) &&
           _derivedForProcessStatus == sessionSlice.status &&
           _derivedForBackgroundAgentsActive ==
               sessionSlice.hasBackgroundAgents &&
@@ -1596,7 +1638,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
       for (var i = 0; i < entryKeys.length; i++) entryKeys[i]: i,
     };
     final next = _ChatListDerivedData(
-      botSenderNames: BotSenderNames.fromEntries(sessionSlice.entries),
+      botSenderNames: BotSenderNames.fromEntries(sessionSlice.loadedEntries),
       entryKeys: entryKeys,
       entryIndexByKey: entryIndexByKey,
       imageGroupMemberIndices: imageGroupMemberIndices,
@@ -1616,18 +1658,18 @@ class _ChatMessageListState extends State<ChatMessageList> {
               backgroundAgentsActive: sessionSlice.hasBackgroundAgents,
             ),
       permissionTranscriptStatuses: derivePermissionTranscriptStatuses(
-        sessionSlice.entries,
+        sessionSlice.loadedEntries,
         processStatus: sessionSlice.status,
         activeToolUseId: activePermissionId,
       ),
-      exitPlanTexts: resolveExitPlanTexts(sessionSlice.entries),
+      exitPlanTexts: resolveExitPlanTexts(sessionSlice.loadedEntries),
       latestIncompleteToolUse: findLatestIncompleteToolUse(
         sessionSlice.entries,
       ),
     );
     _derivedForSlice = sessionSlice;
     _derivedEntries = entries;
-    _derivedSourceEntries = sessionSlice.entries;
+    _derivedSourceEntries = sessionSlice.loadedEntries;
     _derivedForHttpBaseUrl = widget.httpBaseUrl;
     _derivedForProcessStatus = sessionSlice.status;
     _derivedForBackgroundAgentsActive = sessionSlice.hasBackgroundAgents;
@@ -1642,7 +1684,8 @@ class _ChatMessageListState extends State<ChatMessageList> {
 
   List<String> _entryKeys(List<ChatEntry> entries) {
     final occurrenceByBase = <String, int>{};
-    return entries.map((entry) {
+    final older = _olderEntryKeys;
+    final latest = entries.skip(older.length).map((entry) {
       final base = _entryKeyBase(entry);
       final occurrence = occurrenceByBase.update(
         base,
@@ -1650,7 +1693,8 @@ class _ChatMessageListState extends State<ChatMessageList> {
         ifAbsent: () => 0,
       );
       return '$base:$occurrence';
-    }).toList();
+    });
+    return [...older, ...latest];
   }
 
   String _entryKeyBase(ChatEntry entry) {
@@ -1679,6 +1723,7 @@ class _ChatMessageListState extends State<ChatMessageList> {
         SystemMessage(:final subtype, :final tipCode) =>
           'system:$subtype:$tipCode',
         SessionRecapMessage(:final content) => 'recap:$content',
+        ContextCompactionMessage(:final id?) => 'compaction:$id',
         _ => '${message.runtimeType}',
       },
       QuestionAnswerChatEntry(:final toolUseId) => 'question_answer:$toolUseId',
@@ -1743,6 +1788,10 @@ class _ChatMessageListState extends State<ChatMessageList> {
 
 class _ChatListSessionSlice {
   final List<ChatEntry> entries;
+  final OlderHistory olderHistory;
+
+  /// Both of them.
+  final List<ChatEntry> loadedEntries;
   final bool olderHistoryAvailable;
   final ProcessStatus status;
   final Set<String> hiddenToolUseIds;
@@ -1753,6 +1802,8 @@ class _ChatListSessionSlice {
 
   const _ChatListSessionSlice({
     required this.entries,
+    required this.olderHistory,
+    required this.loadedEntries,
     required this.olderHistoryAvailable,
     required this.status,
     required this.hiddenToolUseIds,
@@ -1769,6 +1820,8 @@ class _ChatListSessionSlice {
     };
     return _ChatListSessionSlice(
       entries: state.entries,
+      olderHistory: state.olderHistory,
+      loadedEntries: state.loadedEntries,
       olderHistoryAvailable: state.olderHistoryAvailable,
       status: state.status,
       hiddenToolUseIds: state.hiddenToolUseIds,
@@ -1783,6 +1836,7 @@ class _ChatListSessionSlice {
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     return other is _ChatListSessionSlice &&
+        identical(olderHistory.pages, other.olderHistory.pages) &&
         olderHistoryAvailable == other.olderHistoryAvailable &&
         status == other.status &&
         activePermissionId == other.activePermissionId &&

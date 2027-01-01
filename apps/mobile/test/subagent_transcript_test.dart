@@ -131,7 +131,6 @@ void main() {
       send: (message) =>
           sent.add(jsonDecode(message.toJson()) as Map<String, dynamic>),
       sessionId: 's1',
-      untilLatestCompaction: false,
       subagent: subagent,
       isWorking: () => working,
       pageSize: 2,

@@ -533,7 +533,6 @@ void main() {
       final history = SessionTranscriptCubit(
         messages: stream.stream,
         sessionId: 's',
-        untilLatestCompaction: false,
         send: (m) => requests.add(jsonDecode(m.toJson())),
       )..load();
       addTearDown(history.close);

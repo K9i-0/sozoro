@@ -626,6 +626,7 @@ class BridgeService implements BridgeServiceBase {
       for (final entry in _sessionPerformanceFilters.entries)
         entry.key: entry.value.toJson(),
     },
+    historyWindow: chatHistoryPageSize,
   );
 
   void configureDisplayFilters(
@@ -840,6 +841,11 @@ class BridgeService implements BridgeServiceBase {
   /// Bridge sends the conversation of a sub-agent (`get_subagent_transcript`).
   bool get supportsSubagentTranscript =>
       _protocolCapabilities.contains('subagent_transcript_v1');
+
+  /// Bridge sends any part of the saved conversation
+  /// (`get_session_transcript`). Also known while the connection is down.
+  bool get supportsSessionTranscript =>
+      _lastProtocolCapabilities.contains('context_compaction_v1');
 
   /// Bridge reports what a whole session has cost (`session_usage`). Also
   /// known while the connection is down, when chats can still be opened.

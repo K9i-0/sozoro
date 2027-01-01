@@ -32,7 +32,7 @@ bool showsEmptyChatGitHubEntry(ChatSessionState state) {
     return false;
   }
   if (state.olderHistoryAvailable || state.queuedInput != null) return false;
-  return !state.entries.any(
+  return !state.loadedEntries.any(
     (entry) =>
         entry is UserChatEntry ||
         entry is QuestionAnswerChatEntry ||

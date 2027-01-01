@@ -64,7 +64,8 @@ class _SessionToolCardState extends State<SessionToolCard> {
   /// a filtered chat does not get the result, so the name has to do there.
   void _openWorker(BuildContext context) {
     final entries =
-        context.read<ChatSessionCubit?>()?.state.entries ?? const <ChatEntry>[];
+        context.read<ChatSessionCubit?>()?.state.loadedEntries ??
+        const <ChatEntry>[];
     String? id;
     for (final entry in entries.reversed) {
       if (entry

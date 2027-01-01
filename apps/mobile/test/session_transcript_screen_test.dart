@@ -41,7 +41,6 @@ class _TestTranscriptCubit extends SessionTranscriptCubit {
         messages: const Stream.empty(),
         send: (_) {},
         sessionId: 'session-1',
-        untilLatestCompaction: true,
       ) {
     emit(initial);
   }
@@ -626,7 +625,6 @@ void main() {
                   onPressed: () => openSessionTranscript(
                     context,
                     sessionId: 'session-42',
-                    untilLatestCompaction: false,
                     httpBaseUrl: 'http://localhost:8765',
                     isCodex: false,
                     liteMode: false,

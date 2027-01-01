@@ -2,10 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:ccpocket/features/chat_session/compaction_projection.dart';
-import 'package:ccpocket/features/chat_session/lite_mode_projection.dart';
+import 'package:ccpocket/features/chat_session/state/older_history.dart';
 import 'package:ccpocket/features/chat_session/widgets/context_compaction_card.dart';
 import 'package:ccpocket/features/session_transcript/state/session_transcript_cubit.dart';
 import 'package:ccpocket/features/session_transcript/state/session_transcript_state.dart';
+import 'package:ccpocket/models/chat_display_filter.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/services/chat_message_handler.dart';
 import 'package:ccpocket/services/session_runtime_store.dart';
@@ -82,79 +83,102 @@ void main() {
     });
   });
 
-  group('compactionVisibleEntries', () {
-    test('keeps the list unchanged without a boundary', () {
+  group('chatTimeline', () {
+    OlderHistoryPage page(int start, List<String> texts) => OlderHistoryPage(
+      startIndex: start,
+      rows: [
+        for (final text in texts)
+          PastMessage(
+            role: 'assistant',
+            uuid: 'uuid-$text',
+            content: [TextContent(text: text)],
+          ),
+      ],
+    );
+
+    List<Type> types(List<ChatEntry> entries) => [
+      for (final entry in entries)
+        (entry as ServerChatEntry).message.runtimeType,
+    ];
+
+    test('keeps the list unchanged when everything is loaded', () {
       final entries = [assistantEntry('a'), assistantEntry('b')];
-      final visible = compactionVisibleEntries(
+      final timeline = chatTimeline(
         entries,
         olderHistoryAvailable: false,
         compacting: false,
       );
-      expect(visible, same(entries));
+      expect(timeline.entries, same(entries));
+      expect(timeline.olderKeys, isEmpty);
     });
 
-    test('folds everything before the latest boundary', () {
-      final latest = compactionEntry('b2');
-      final after = assistantEntry('c');
-      final visible = compactionVisibleEntries(
-        [
-          assistantEntry('a'),
-          compactionEntry('b1'),
-          assistantEntry('b'),
-          latest,
-          after,
-        ],
+    test('keeps the messages before a compaction', () {
+      final entries = [
+        assistantEntry('a'),
+        compactionEntry('b1'),
+        assistantEntry('b'),
+        compactionEntry('b2'),
+        assistantEntry('c'),
+      ];
+      final timeline = chatTimeline(
+        entries,
+        olderHistoryAvailable: false,
+        compacting: false,
+      );
+      expect(timeline.entries, entries);
+    });
+
+    test('puts older pages and the marker before them first', () {
+      final latest = assistantEntry('z');
+      final timeline = chatTimeline(
+        [latest],
+        olderHistory: OlderHistory(
+          pages: [
+            page(4, ['a', 'b']),
+            page(6, ['c']),
+          ],
+        ),
         olderHistoryAvailable: true,
         compacting: false,
       );
-      expect(visible, [latest, after]);
-    });
-
-    test('adds an older-history card when the window was trimmed', () {
-      final first = assistantEntry('a');
-      final visible = compactionVisibleEntries(
-        [first],
-        olderHistoryAvailable: true,
-        compacting: false,
-      );
-      expect(visible, hasLength(2));
-      expect(
-        (visible.first as ServerChatEntry).message,
-        isA<OlderHistoryMarkerMessage>(),
-      );
-      expect(visible.last, same(first));
+      expect(types(timeline.entries), [
+        OlderHistoryMarkerMessage,
+        AssistantServerMessage,
+        AssistantServerMessage,
+        AssistantServerMessage,
+        AssistantServerMessage,
+      ]);
+      expect(timeline.entries.last, same(latest));
+      expect(timeline.olderKeys, [
+        olderHistoryRowKey,
+        'older:4:0',
+        'older:4:1',
+        'older:6:0',
+      ]);
     });
 
     test('appends a compacting row and survives performance mode', () {
-      final visible = liteModeEntries(
-        compactionVisibleEntries(
-          [compactionEntry('b1'), assistantEntry('a')],
-          olderHistoryAvailable: false,
-          compacting: true,
-        ),
+      final timeline = chatTimeline(
+        [compactionEntry('b1'), assistantEntry('a')],
+        olderHistoryAvailable: false,
+        compacting: true,
+        filter: ChatDisplayFilter.recommended,
       );
-      expect(
-        visible.map((entry) => (entry as ServerChatEntry).message.runtimeType),
-        [
-          ContextCompactionMessage,
-          AssistantServerMessage,
-          ContextCompactingMessage,
-        ],
-      );
+      expect(types(timeline.entries), [
+        ContextCompactionMessage,
+        AssistantServerMessage,
+        ContextCompactingMessage,
+      ]);
     });
 
-    test('keeps an earlier-history link when the whole tail was filtered', () {
-      final visible = liteModeEntries(
-        compactionVisibleEntries(
-          const [],
-          olderHistoryAvailable: true,
-          compacting: false,
-        ),
+    test('keeps the marker when a filter hides everything else', () {
+      final timeline = chatTimeline(
+        const [],
+        olderHistoryAvailable: true,
+        compacting: false,
+        filter: ChatDisplayFilter.recommended,
       );
-      expect(
-        (visible.single as ServerChatEntry).message,
-        isA<OlderHistoryMarkerMessage>(),
-      );
+      expect(types(timeline.entries), [OlderHistoryMarkerMessage]);
     });
   });
 
@@ -264,16 +288,14 @@ void main() {
     late StreamController<ServerMessage> messages;
     late List<Map<String, dynamic>> sent;
 
-    SessionTranscriptCubit createCubit({bool untilLatestCompaction = true}) =>
-        SessionTranscriptCubit(
-          messages: messages.stream,
-          untilLatestCompaction: untilLatestCompaction,
-          send: (message) =>
-              sent.add(jsonDecode(message.toJson()) as Map<String, dynamic>),
-          sessionId: 's1',
-          pageSize: 2,
-          timeout: const Duration(milliseconds: 50),
-        );
+    SessionTranscriptCubit createCubit() => SessionTranscriptCubit(
+      messages: messages.stream,
+      send: (message) =>
+          sent.add(jsonDecode(message.toJson()) as Map<String, dynamic>),
+      sessionId: 's1',
+      pageSize: 2,
+      timeout: const Duration(milliseconds: 50),
+    );
 
     SessionTranscriptMessage page(
       String requestId, {
@@ -304,9 +326,8 @@ void main() {
     test(
       'pages across a compaction that fell out of the chat window',
       () async {
-        final cubit = createCubit(untilLatestCompaction: false)..load();
+        final cubit = createCubit()..load();
         addTearDown(cubit.close);
-        expect(sent.single.containsKey('untilLatestCompaction'), isFalse);
         messages.add(
           page(sent.single['requestId'] as String, start: 3, texts: ['c', 'd']),
         );
@@ -373,7 +394,7 @@ void main() {
     test(
       'detects shifted rows even when the page index looks adjacent',
       () async {
-        final cubit = createCubit(untilLatestCompaction: false)..load();
+        final cubit = createCubit()..load();
         addTearDown(cubit.close);
         messages.add(
           page(sent.last['requestId'] as String, start: 4, texts: ['e', 'f']),
@@ -430,38 +451,33 @@ void main() {
       expect(cubit.state.entries, hasLength(3));
     });
 
-    test(
-      'loads the page ending at the latest compaction, then older',
-      () async {
-        final cubit = createCubit()..load();
-        expect(sent.single['untilLatestCompaction'], isTrue);
-        final firstId = sent.single['requestId'] as String;
-        expect(isSessionTranscriptRequestId(firstId), isTrue);
+    test('loads the newest page, then older ones', () async {
+      final cubit = createCubit()..load();
+      final firstId = sent.single['requestId'] as String;
+      expect(isSessionTranscriptRequestId(firstId), isTrue);
 
-        messages.add(page('other', start: 0, texts: ['ignored']));
-        messages.add(page(firstId, start: 4, texts: ['c', 'd']));
-        await Future<void>.delayed(Duration.zero);
-        expect(cubit.state.status, SessionTranscriptStatus.loaded);
-        expect(cubit.state.entries, hasLength(2));
-        expect(cubit.state.hasOlder, isTrue);
+      messages.add(page('other', start: 0, texts: ['ignored']));
+      messages.add(page(firstId, start: 4, texts: ['c', 'd']));
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.status, SessionTranscriptStatus.loaded);
+      expect(cubit.state.entries, hasLength(2));
+      expect(cubit.state.hasOlder, isTrue);
 
-        cubit.loadOlder();
-        expect(sent.last['beforeIndex'], 5);
-        expect(sent.last.containsKey('untilLatestCompaction'), isFalse);
-        messages.add(
-          page(
-            sent.last['requestId'] as String,
-            start: 2,
-            texts: ['a', 'b', 'c'],
-          ),
-        );
-        await Future<void>.delayed(Duration.zero);
-        expect(cubit.state.entries, hasLength(4));
-        expect(cubit.state.startIndex, 2);
-        expect(cubit.state.loadingOlder, isFalse);
-        await cubit.close();
-      },
-    );
+      cubit.loadOlder();
+      expect(sent.last['beforeIndex'], 5);
+      messages.add(
+        page(
+          sent.last['requestId'] as String,
+          start: 2,
+          texts: ['a', 'b', 'c'],
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.entries, hasLength(4));
+      expect(cubit.state.startIndex, 2);
+      expect(cubit.state.loadingOlder, isFalse);
+      await cubit.close();
+    });
 
     test('shows the update hint on older Bridges', () async {
       final cubit = createCubit()..load();
