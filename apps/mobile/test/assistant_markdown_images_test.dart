@@ -1,3 +1,5 @@
+import 'package:ccpocket/features/settings/state/markdown_image_cubit.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ccpocket/features/generated_image_preview/generated_image_preview_mapper.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
@@ -254,9 +256,73 @@ void main() {
       await tester.tap(_remoteChip);
       await tester.pump();
 
-      expect(_networkImages, findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('https://attacker.example'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('markdown_image_once_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Image unavailable'), findsOneWidget);
       expect(_remoteChip, findsNothing);
     });
+  });
+
+  testWidgets('only explicit trust persists and revocation stops auto-load', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final cubit = MarkdownImageCubit(prefs);
+    addTearDown(cubit.close);
+    Future<void> show(String url) async {
+      await tester.pumpWidget(
+        _wrap(
+          BlocProvider.value(
+            value: cubit,
+            child: CcpocketMarkdown(data: '![badge]($url)'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    const url = 'https://example.org/a';
+    await show(url);
+    await tester.tap(_remoteChip);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('markdown_image_always_button')),
+    );
+    await tester.pumpAndSettle();
+    final restored = MarkdownImageCubit(prefs);
+    addTearDown(restored.close);
+    expect(restored.state.origins, {'https://example.org'});
+    expect(restored.state.mode, ImageMode.trusted);
+    await show('https://example.org/b');
+    expect(_remoteChip, findsNothing);
+    await show('https://example.org:8443/b');
+    expect(_remoteChip, findsOneWidget);
+    await show(url);
+    await cubit.revoke('https://example.org');
+    await tester.pumpAndSettle();
+    expect(_remoteChip, findsOneWidget);
+    await cubit.select(ImageMode.disabled);
+    await tester.pumpAndSettle();
+    await tester.tap(_remoteChip, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    await cubit.select(ImageMode.ask);
+    await tester.pumpAndSettle();
+    await tester.tap(_remoteChip);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('markdown_image_once_button')));
+    await tester.pumpAndSettle();
+    expect(_remoteChip, findsNothing);
+    await cubit.select(ImageMode.disabled);
+    await tester.pumpAndSettle();
+    await cubit.select(ImageMode.ask);
+    await tester.pumpAndSettle();
+    expect(_remoteChip, findsOneWidget);
   });
 
   group('CcpocketMarkdown', () {

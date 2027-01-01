@@ -81,7 +81,7 @@ MarkdownLinkTarget classifyMarkdownLink(
   }
 
   if (uri.hasScheme) {
-    // Only web links leave the app. Custom app schemes, `javascript:`,
+    // Custom app schemes, `javascript:`,
     // `data:` and drive-relative values such as `C:tool.exe` are not handed
     // to the OS.
     return isLaunchableMarkdownUri(uri)

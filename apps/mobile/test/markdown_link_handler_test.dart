@@ -25,9 +25,26 @@ void main() {
       );
     });
 
-    test('classifies non-web schemes as unsupported', () {
-      for (final destination in const [
+    test('allows simple contact links', () {
+      for (final link in [
         'mailto:hello@example.com',
+        'tel:+811234',
+        'sms:1234',
+      ]) {
+        expect(
+          classifyMarkdownLink(link).kind,
+          MarkdownLinkTargetKind.external,
+          reason: link,
+        );
+      }
+    });
+
+    test('rejects unsafe schemes and contact parameters', () {
+      for (final destination in const [
+        'mailto:hello@example.com?bcc=other@example.com',
+        'mailto:hello%0d%0a@example.com',
+        'tel:*123%23',
+        'sms:123?body=hello',
         'sozoro://connect?url=ws://attacker.example:8765&token=x',
         'ccpocket://connect?url=ws://attacker.example:8765',
         'javascript:alert(1)',
@@ -142,7 +159,7 @@ void main() {
   });
 
   group('launchMarkdownUri', () {
-    test('hands only http(s) URLs with a host to the platform', () async {
+    test('hands only allowed URLs to the platform', () async {
       final originalLauncher = UrlLauncherPlatform.instance;
       final launcher = _FakeUrlLauncher();
       UrlLauncherPlatform.instance = launcher;

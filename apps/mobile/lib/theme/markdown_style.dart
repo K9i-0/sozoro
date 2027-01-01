@@ -191,23 +191,27 @@ Future<void> handleMarkdownLink(String url, String title) async {
   await launchMarkdownUri(uri);
 }
 
-/// Whether [uri] is a web address that content from outside the app (agent
-/// output, repository files, GitHub bodies, Bridge responses) may open in
-/// another app.
-///
-/// Everything else is refused: custom app schemes (including this app's own
-/// `sozoro://connect` pairing link), `file:`, `javascript:`, `data:`, a
-/// scheme-less path and a Windows drive letter parsed as a scheme. The desktop
-/// launchers hand the string to the OS shell, which opens or runs local files.
-bool isLaunchableMarkdownUri(Uri uri) =>
+bool isMarkdownWebUri(Uri uri) =>
     (uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty;
+
+// Only a single recipient or plain phone number. No headers, bodies,
+// dial codes, extensions, local paths or custom application schemes.
+final _mailLink = RegExp(
+  r'^mailto:[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
+);
+final _phoneLink = RegExp(r'^(tel|sms):\+?[0-9]{1,15}$');
+
+bool isLaunchableMarkdownUri(Uri uri) =>
+    isMarkdownWebUri(uri) ||
+    _mailLink.hasMatch(uri.toString()) ||
+    _phoneLink.hasMatch(uri.toString());
 
 /// Opens a markdown URI and reports whether the platform accepted it.
 ///
 /// Only URIs accepted by [isLaunchableMarkdownUri] reach the platform.
 Future<bool> launchMarkdownUri(Uri uri) async {
   if (!isLaunchableMarkdownUri(uri)) {
-    logger.warning('Refused non-web link (scheme: ${uri.scheme})');
+    logger.warning('Refused external link (scheme: ${uri.scheme})');
     return false;
   }
   try {

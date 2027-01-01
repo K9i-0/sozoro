@@ -148,8 +148,7 @@ class LocalBridgeToolTile extends StatelessWidget {
     // The URL comes from whatever answers on the local Bridge port, so only a
     // web link gets a button.
     final parsedDocsUrl = Uri.tryParse(tool.docsUrl);
-    final docsUrl =
-        parsedDocsUrl != null && isLaunchableMarkdownUri(parsedDocsUrl)
+    final docsUrl = parsedDocsUrl != null && isMarkdownWebUri(parsedDocsUrl)
         ? parsedDocsUrl
         : null;
 

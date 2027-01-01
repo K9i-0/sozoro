@@ -1,4 +1,12 @@
 {
+  "markdownImagesTitle": "External Markdown images",
+  "markdownImagesAsk": "Ask every time",
+  "markdownImagesTrusted": "Auto-load only from allowed sites",
+  "markdownImagesDisabled": "Disabled",
+  "markdownImagesPrivacy": "Loading shares your IP address and the full request URL with this site.",
+  "markdownImagesOnce": "Load once",
+  "markdownImagesAlways": "Always allow this site and enable auto-loading",
+  "markdownImagesError": "Image unavailable",
   "previousOwnMessage": "Previous message from you",
   "nextOwnMessage": "Next message from you",
   "jumpToTop": "Go to top",

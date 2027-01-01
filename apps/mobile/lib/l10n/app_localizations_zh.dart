@@ -10,6 +10,30 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get markdownImagesTitle => 'Markdown 外部图片';
+
+  @override
+  String get markdownImagesAsk => '每次询问';
+
+  @override
+  String get markdownImagesTrusted => '仅自动加载已允许的网站';
+
+  @override
+  String get markdownImagesDisabled => '禁用';
+
+  @override
+  String get markdownImagesPrivacy => '加载时会向该网站发送你的 IP 地址和请求网址。';
+
+  @override
+  String get markdownImagesOnce => '仅加载一次';
+
+  @override
+  String get markdownImagesAlways => '始终允许此网站并启用自动加载';
+
+  @override
+  String get markdownImagesError => '无法加载图片';
+
+  @override
   String get previousOwnMessage => '跳到我的上一条消息';
 
   @override

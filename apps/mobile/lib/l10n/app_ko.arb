@@ -1,4 +1,12 @@
 {
+  "markdownImagesTitle": "Markdown 외부 이미지",
+  "markdownImagesAsk": "항상 확인",
+  "markdownImagesTrusted": "허용된 사이트만 자동 표시",
+  "markdownImagesDisabled": "사용 안 함",
+  "markdownImagesPrivacy": "불러오면 이 사이트에 IP 주소와 요청 URL이 전송됩니다.",
+  "markdownImagesOnce": "한 번만 표시",
+  "markdownImagesAlways": "이 사이트를 항상 허용하고 자동 표시 활성화",
+  "markdownImagesError": "이미지를 불러올 수 없습니다",
   "previousOwnMessage": "내 이전 메시지로",
   "nextOwnMessage": "내 다음 메시지로",
   "jumpToTop": "맨 위로",

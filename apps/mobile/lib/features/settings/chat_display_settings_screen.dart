@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/chat_display_filter.dart';
+import 'state/markdown_image_cubit.dart';
 import 'state/settings_cubit.dart';
 import 'state/settings_state.dart';
 
@@ -90,6 +91,10 @@ class ChatDisplaySettingsScreen extends StatelessWidget {
                   ),
                 ),
               ),
+              if (context.watch<MarkdownImageCubit?>() case final cubit?) ...[
+                const SizedBox(height: 16),
+                _ImageSettings(cubit),
+              ],
               const SizedBox(height: 20),
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
@@ -216,6 +221,54 @@ class _DisplayItemToggle extends StatelessWidget {
       subtitle: Text(subtitle),
       value: value,
       onChanged: onChanged,
+    );
+  }
+}
+
+class _ImageSettings extends StatelessWidget {
+  const _ImageSettings(this.cubit);
+  final MarkdownImageCubit cubit;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final policy = cubit.state;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Column(
+        children: [
+          ListTile(
+            title: Text(l.markdownImagesTitle),
+            subtitle: Text(l.markdownImagesPrivacy),
+          ),
+          for (final mode in ImageMode.values)
+            ListTile(
+              key: ValueKey('markdown_images_${mode.name}_button'),
+              leading: Icon(
+                policy.mode == mode
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_off,
+              ),
+              selected: policy.mode == mode,
+              title: Text(switch (mode) {
+                ImageMode.ask => l.markdownImagesAsk,
+                ImageMode.trusted => l.markdownImagesTrusted,
+                ImageMode.disabled => l.markdownImagesDisabled,
+              }),
+              onTap: () => cubit.select(mode),
+            ),
+          for (final origin in policy.origins)
+            ListTile(
+              title: Text(origin),
+              trailing: IconButton(
+                key: ValueKey('revoke_${origin}_button'),
+                tooltip: l.remove,
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => cubit.revoke(origin),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

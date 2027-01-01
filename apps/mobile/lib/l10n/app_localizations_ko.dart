@@ -10,6 +10,30 @@ class AppLocalizationsKo extends AppLocalizations {
   AppLocalizationsKo([String locale = 'ko']) : super(locale);
 
   @override
+  String get markdownImagesTitle => 'Markdown 외부 이미지';
+
+  @override
+  String get markdownImagesAsk => '항상 확인';
+
+  @override
+  String get markdownImagesTrusted => '허용된 사이트만 자동 표시';
+
+  @override
+  String get markdownImagesDisabled => '사용 안 함';
+
+  @override
+  String get markdownImagesPrivacy => '불러오면 이 사이트에 IP 주소와 요청 URL이 전송됩니다.';
+
+  @override
+  String get markdownImagesOnce => '한 번만 표시';
+
+  @override
+  String get markdownImagesAlways => '이 사이트를 항상 허용하고 자동 표시 활성화';
+
+  @override
+  String get markdownImagesError => '이미지를 불러올 수 없습니다';
+
+  @override
   String get previousOwnMessage => '내 이전 메시지로';
 
   @override

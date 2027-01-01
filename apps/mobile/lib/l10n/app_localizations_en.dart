@@ -10,6 +10,32 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get markdownImagesTitle => 'External Markdown images';
+
+  @override
+  String get markdownImagesAsk => 'Ask every time';
+
+  @override
+  String get markdownImagesTrusted => 'Auto-load only from allowed sites';
+
+  @override
+  String get markdownImagesDisabled => 'Disabled';
+
+  @override
+  String get markdownImagesPrivacy =>
+      'Loading shares your IP address and the full request URL with this site.';
+
+  @override
+  String get markdownImagesOnce => 'Load once';
+
+  @override
+  String get markdownImagesAlways =>
+      'Always allow this site and enable auto-loading';
+
+  @override
+  String get markdownImagesError => 'Image unavailable';
+
+  @override
   String get previousOwnMessage => 'Previous message from you';
 
   @override
