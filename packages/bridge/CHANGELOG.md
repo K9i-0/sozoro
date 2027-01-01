@@ -2,6 +2,12 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.177.0] - 2027-01-01
+
+### Added
+
+- Clients can request a smaller initial history with `client_capabilities.historyWindow`. The Bridge flags older messages for on-demand loading, including on resumed Codex threads. Clients that omit the field still receive the full history.
+
 ## [1.176.0] - 2027-01-01
 
 ### Added
