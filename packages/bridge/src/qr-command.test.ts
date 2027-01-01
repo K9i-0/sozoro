@@ -168,8 +168,8 @@ describe("runQrCommand", () => {
     );
     const output = printed(log);
     expect(output).toContain(buildConnectionUrl(lan, "k"));
-    expect(output).toContain(tailscaleLink);
-    expect(output).not.toContain(buildConnectionUrl(tailscale, "k"));
+    expect(output).not.toContain(tailscaleLink);
+    expect(output).toContain(buildConnectionUrl(tailscale, "k"));
     expect(output.indexOf("● Tailscale")).toBeGreaterThanOrEqual(0);
     expect(output.indexOf("● Tailscale")).toBeLessThan(output.indexOf("● LAN"));
     expect(output).not.toContain("DEMO MODE");

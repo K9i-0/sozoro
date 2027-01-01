@@ -168,6 +168,12 @@ class _LocalBridgePairingCardState extends State<LocalBridgePairingCard> {
                     icon: const Icon(Icons.link_rounded, size: 18),
                     label: Text(l.localBridgeCopyLink),
                   ),
+                  if (widget.pairing.token case final token?)
+                    OutlinedButton.icon(
+                      onPressed: () => _copy(token),
+                      icon: const Icon(Icons.key_rounded, size: 18),
+                      label: Text('${l.copy} · ${l.machineEditApiKey}'),
+                    ),
                   if (widget.canRotateApiKey)
                     TextButton.icon(
                       key: const ValueKey('local_bridge_rotate_key_button'),

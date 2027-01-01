@@ -53,19 +53,17 @@ export function getReachableAddresses(): NetworkAddress[] {
 
 export function buildConnectionUrl(
   wsUrl: string,
-  apiKey?: string,
+  _apiKey?: string,
 ): string {
   const params = new URLSearchParams({ url: wsUrl });
-  if (apiKey) {
-    params.set("token", apiKey);
-  }
+  // Custom URI schemes can be handled by other apps. Never embed credentials.
   return `ccpocket://connect?${params.toString()}`;
 }
 
 export interface PairingConnection {
   label: string;
   wsUrl: string;
-  /** `ccpocket://connect` deep link for [wsUrl], including the token. */
+  /** `ccpocket://connect` deep link for [wsUrl], without credentials. */
   deepLink: string;
 }
 
@@ -74,7 +72,7 @@ export interface PairingInfo {
   connections: PairingConnection[];
   /** Preferred URL encoded in the QR code. */
   wsUrl?: string;
-  /** `ccpocket://connect` deep link for [wsUrl], including the token. */
+  /** `ccpocket://connect` deep link for [wsUrl], without credentials. */
   deepLink?: string;
   demoMode: boolean;
   /** Raw BRIDGE_PUBLIC_WS_URL value when it was rejected as invalid. */

@@ -197,7 +197,7 @@ class LocalBridgeConnection {
   final String label;
   final String wsUrl;
 
-  /// `ccpocket://connect?...` link including the token: what the QR encodes.
+  /// `ccpocket://connect?...` link without credentials, even for older Bridges.
   final String deepLink;
 }
 
@@ -214,8 +214,12 @@ class LocalBridgePairing {
     for (final item in _list(json['connections'])) {
       final map = _map(item);
       final wsUrl = _string(map['wsUrl']);
-      final deepLink = _string(map['deepLink']);
-      if (wsUrl == null || deepLink == null) continue;
+      if (wsUrl == null) continue;
+      final deepLink = Uri(
+        scheme: 'ccpocket',
+        host: 'connect',
+        queryParameters: {'url': wsUrl},
+      ).toString();
       connections.add(
         LocalBridgeConnection(
           label: _string(map['label']) ?? '',

@@ -59,9 +59,9 @@ describe("startup-info", () => {
   });
 
   describe("buildConnectionUrl", () => {
-    it("includes token when api key is provided", () => {
+    it("omits token even when api key is provided", () => {
       expect(buildConnectionUrl("wss://example.com/bridge", "secret")).toBe(
-        "ccpocket://connect?url=wss%3A%2F%2Fexample.com%2Fbridge&token=secret",
+        "ccpocket://connect?url=wss%3A%2F%2Fexample.com%2Fbridge",
       );
     });
 
@@ -79,10 +79,10 @@ describe("startup-info", () => {
       expect(printed()).toContain("● LAN");
       expect(printed()).toContain("ws://192.168.1.20:8765");
       expect(printed()).toContain(
-        "LAN        ccpocket://connect?url=ws%3A%2F%2F192.168.1.20%3A8765&token=test-token",
+        "LAN        ccpocket://connect?url=ws%3A%2F%2F192.168.1.20%3A8765",
       );
       expect(mockQrToString).toHaveBeenCalledWith(
-        "ccpocket://connect?url=ws%3A%2F%2F192.168.1.20%3A8765&token=test-token",
+        "ccpocket://connect?url=ws%3A%2F%2F192.168.1.20%3A8765",
         expect.objectContaining({ type: "terminal", small: true }),
       );
     });
@@ -95,10 +95,10 @@ describe("startup-info", () => {
       expect(printed()).toContain("● Public");
       expect(printed()).toContain("wss://example.ngrok-free.app/ws");
       expect(printed()).toContain(
-        "Public     ccpocket://connect?url=wss%3A%2F%2Fexample.ngrok-free.app%2Fws&token=test-token",
+        "Public     ccpocket://connect?url=wss%3A%2F%2Fexample.ngrok-free.app%2Fws",
       );
       expect(mockQrToString).toHaveBeenCalledWith(
-        "ccpocket://connect?url=wss%3A%2F%2Fexample.ngrok-free.app%2Fws&token=test-token",
+        "ccpocket://connect?url=wss%3A%2F%2Fexample.ngrok-free.app%2Fws",
         expect.any(Object),
       );
     });
@@ -126,7 +126,7 @@ describe("startup-info", () => {
         "[bridge] Warning: ignoring invalid BRIDGE_PUBLIC_WS_URL: https://example.com",
       );
       expect(mockQrToString).toHaveBeenCalledWith(
-        "ccpocket://connect?url=ws%3A%2F%2F192.168.1.20%3A8765&token=test-token",
+        "ccpocket://connect?url=ws%3A%2F%2F192.168.1.20%3A8765",
         expect.any(Object),
       );
     });
@@ -152,17 +152,17 @@ describe("startup-info", () => {
           label: "LAN",
           wsUrl: "ws://192.168.1.20:8765",
           deepLink:
-            "ccpocket://connect?url=ws%3A%2F%2F192.168.1.20%3A8765&token=test-token",
+            "ccpocket://connect?url=ws%3A%2F%2F192.168.1.20%3A8765",
         },
         {
           label: "Tailscale",
           wsUrl: "ws://100.64.0.2:8765",
           deepLink:
-            "ccpocket://connect?url=ws%3A%2F%2F100.64.0.2%3A8765&token=test-token",
+            "ccpocket://connect?url=ws%3A%2F%2F100.64.0.2%3A8765",
         },
       ]);
       expect(info.deepLink).toBe(
-        "ccpocket://connect?url=ws%3A%2F%2F192.168.1.20%3A8765&token=test-token",
+        "ccpocket://connect?url=ws%3A%2F%2F192.168.1.20%3A8765",
       );
     });
 
@@ -191,8 +191,8 @@ describe("startup-info", () => {
 
       const qrInputs = mockQrToString.mock.calls.map((call) => call[0]);
       expect(qrInputs).toEqual([
-        "ccpocket://connect?url=ws%3A%2F%2F192.168.1.20%3A8765&token=test-token",
-        "ccpocket://connect?url=ws%3A%2F%2F100.64.0.2%3A8765&token=test-token",
+        "ccpocket://connect?url=ws%3A%2F%2F192.168.1.20%3A8765",
+        "ccpocket://connect?url=ws%3A%2F%2F100.64.0.2%3A8765",
       ]);
       expect(printed()).toContain("● Tailscale");
       expect(printed()).toContain("Anywhere on your tailnet");

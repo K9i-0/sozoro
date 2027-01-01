@@ -190,7 +190,7 @@ Bridge per platform; user-facing texts are localized in the app by tool id.
   The decision follows the target, not whether the socket is open. The
   standalone `LocalBridgeScreen` (session list, connect form, setup guide) is
   unchanged.
-- The pairing QR code carries the API key and is hidden until requested.
+- Pairing links and QR codes carry only the endpoint. The app rebuilds links from the WebSocket address even for older Bridges. Copy the API key separately when needed.
 - Port: 8765 by default; another port can be chosen from the menu.
 - Verified on a sandboxed, Developer ID signed debug build against a test
   Bridge (save -> restart -> setting applied) and against Bridge 1.119.0,

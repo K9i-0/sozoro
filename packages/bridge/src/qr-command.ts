@@ -101,12 +101,10 @@ export async function runQrCommand(port: number): Promise<number> {
     // Bridges before 1.104.0 return no per-connection deep link.
     connections: pairing.connections.map((connection) => ({
       ...connection,
-      deepLink:
-        connection.deepLink ??
-        buildConnectionUrl(connection.wsUrl, pairing.token ?? undefined),
+      deepLink: buildConnectionUrl(connection.wsUrl),
     })),
     wsUrl: pairing.wsUrl ?? undefined,
-    deepLink: pairing.deepLink,
+    deepLink: pairing.wsUrl ? buildConnectionUrl(pairing.wsUrl) : undefined,
     demoMode: false,
   });
 

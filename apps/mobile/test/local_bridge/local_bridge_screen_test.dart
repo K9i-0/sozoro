@@ -98,7 +98,7 @@ void main() {
     expect(find.text('v1.120.0 · port 8765'), findsOneWidget);
     expect(find.text('2 sessions · 1 connected devices'), findsOneWidget);
 
-    // Pairing: the QR code carries the API key, so it starts hidden.
+    // Pairing: the address QR code starts hidden.
     expect(find.text('ws://100.64.0.1:8765'), findsOneWidget);
     expect(key('local_bridge_qr_code'), findsNothing);
     await tester.tap(key('local_bridge_toggle_qr_button'));
