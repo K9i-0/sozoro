@@ -3031,6 +3031,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get showLess => '显示更少';
 
   @override
+  String get approvalShowFullRequest => '显示完整内容';
+
+  @override
+  String get approvalReviewRequired => '请先显示完整内容，然后再批准。';
+
+  @override
   String get authErrorTitle => '需要重新登录 Claude';
 
   @override

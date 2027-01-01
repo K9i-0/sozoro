@@ -3064,6 +3064,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get showLess => '閉じる';
 
   @override
+  String get approvalShowFullRequest => '全文を表示';
+
+  @override
+  String get approvalReviewRequired => '承認するには、先に全文を表示してください。';
+
+  @override
   String get authErrorTitle => 'Claudeの再ログインが必要です';
 
   @override

@@ -6,6 +6,7 @@ import '../../../models/messages.dart';
 import '../../../theme/app_theme.dart';
 import '../../../utils/platform_helper.dart';
 import '../../../widgets/approval_bar.dart';
+import '../../../widgets/approval_review.dart';
 import '../../../widgets/bubbles/ask_user_question_widget.dart';
 import '../../../widgets/collapsible_approval_overlay.dart';
 import '../../codex_session/widgets/tool_suggestion_card.dart';
@@ -40,6 +41,7 @@ class SessionApprovalOverlay extends StatelessWidget {
   final VoidCallback? onViewPlan;
   final VoidCallback? onInstallSuggestedTool;
   final ValueChanged<String>? onOpenToolSuggestionUrl;
+  final ApprovalReviewController? reviewController;
 
   const SessionApprovalOverlay({
     super.key,
@@ -65,6 +67,7 @@ class SessionApprovalOverlay extends StatelessWidget {
     this.onViewPlan,
     this.onInstallSuggestedTool,
     this.onOpenToolSuggestionUrl,
+    this.reviewController,
   });
 
   @override
@@ -119,6 +122,8 @@ class SessionApprovalOverlay extends StatelessWidget {
                 if (pendingId != null && !isToolSuggestion)
                   ApprovalBar(
                     key: ValueKey('approval_$pendingId'),
+                    toolUseId: pendingId,
+                    reviewController: reviewController,
                     appColors: appColors,
                     pendingPermission: permission,
                     isPlanApproval: isPlanApproval,

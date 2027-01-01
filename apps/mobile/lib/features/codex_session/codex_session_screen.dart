@@ -1,3 +1,4 @@
+import '../../widgets/approval_review.dart';
 import '../../widgets/shortcut_tooltip.dart';
 import '../bots/bot_calls.dart';
 import '../chat_session/widgets/lite_mode_controls.dart';
@@ -972,6 +973,8 @@ class _CodexChatBody extends HookWidget {
         activeApprovalId != null &&
         collapsedApprovalId.value == activeApprovalId;
 
+    final approvalReview = useMemoized(ApprovalReviewController.new);
+
     void collapseApproval() {
       FocusScope.of(context).unfocus();
       collapsedApprovalId.value = activeApprovalId;
@@ -1066,7 +1069,10 @@ class _CodexChatBody extends HookWidget {
             showCodexPermissionsMenu(context, cubit);
           },
           onApproveToolUse: () {
-            if (!isApprovalCollapsed && pendingToolUseId != null) {
+            if (!isApprovalCollapsed &&
+                pendingToolUseId != null &&
+                (isToolSuggestion ||
+                    approvalReview.canApprove(pendingToolUseId))) {
               approveToolUse();
             }
           },
@@ -1529,6 +1535,7 @@ class _CodexChatBody extends HookWidget {
                               isToolSuggestion: isToolSuggestion,
                               planApprovalUiMode: PlanApprovalUiMode.codex,
                               planFeedbackController: planFeedbackController,
+                              reviewController: approvalReview,
                               onApprove: approveToolUse,
                               onReject: rejectToolUse,
                               onApproveAlways: approveAlwaysToolUse,

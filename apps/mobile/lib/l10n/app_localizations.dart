@@ -5696,6 +5696,18 @@ abstract class AppLocalizations {
   /// **'閉じる'**
   String get showLess;
 
+  /// No description provided for @approvalShowFullRequest.
+  ///
+  /// In ja, this message translates to:
+  /// **'全文を表示'**
+  String get approvalShowFullRequest;
+
+  /// No description provided for @approvalReviewRequired.
+  ///
+  /// In ja, this message translates to:
+  /// **'承認するには、先に全文を表示してください。'**
+  String get approvalReviewRequired;
+
   /// No description provided for @authErrorTitle.
   ///
   /// In ja, this message translates to:

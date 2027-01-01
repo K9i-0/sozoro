@@ -3174,6 +3174,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get showLess => 'Show less';
 
   @override
+  String get approvalShowFullRequest => 'Show full request';
+
+  @override
+  String get approvalReviewRequired =>
+      'Show the full request before approving.';
+
+  @override
   String get authErrorTitle => 'Claude login required';
 
   @override

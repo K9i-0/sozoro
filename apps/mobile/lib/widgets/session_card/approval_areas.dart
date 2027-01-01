@@ -4,6 +4,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/messages.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/code_text_style.dart';
+import '../approval_review.dart';
 import '../auto_review_escalation_badge.dart';
 import '../expandable_summary_text.dart';
 import 'ask_user_widgets.dart';
@@ -43,9 +44,20 @@ class SessionApprovalSection extends StatelessWidget {
 }
 
 class _SessionPrimaryTargetCodeBlock extends StatelessWidget {
-  final String text;
+  /// Horizontal padding and border around the text.
+  static const double inset = 22;
 
-  const _SessionPrimaryTargetCodeBlock({required this.text});
+  static TextStyle styleOf(BuildContext context) => codeTextSettingsOf(context)
+      .style(
+        fontSize: 11.5,
+        color: Theme.of(context).colorScheme.onSurface,
+        height: 1.4,
+      );
+
+  final String text;
+  final int? maxLines;
+
+  const _SessionPrimaryTargetCodeBlock({required this.text, this.maxLines});
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +65,6 @@ class _SessionPrimaryTargetCodeBlock extends StatelessWidget {
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final appColors = theme.extension<AppColors>()!;
-    final codeSettings = codeTextSettingsOf(context);
 
     return Container(
       width: double.infinity,
@@ -68,13 +79,10 @@ class _SessionPrimaryTargetCodeBlock extends StatelessWidget {
       ),
       child: Text(
         text,
-        style: codeSettings.style(
-          fontSize: 11.5,
-          color: cs.onSurface,
-          height: 1.4,
-        ),
-        // Approval applies to the full command, including every trailing line.
-        softWrap: true,
+        style: styleOf(context),
+        // Only a folded request sets this, and it cannot be approved yet.
+        maxLines: maxLines,
+        overflow: maxLines == null ? null : TextOverflow.ellipsis,
       ),
     );
   }
@@ -154,6 +162,8 @@ class SessionCardToolSuggestionArea extends StatelessWidget {
 
 /// Approval area for normal tool execution (Bash, Edit, etc.)
 class SessionCardToolApprovalArea extends StatelessWidget {
+  static const _maxFoldedLines = 6;
+
   final PermissionRequestMessage permission;
   final Color statusColor;
   final VoidCallback onApprove;
@@ -200,7 +210,19 @@ class SessionCardToolApprovalArea extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
     );
 
-    final buttons = <Widget>[
+    final primaryTarget = presentation.primaryTarget;
+    final summaryStyle = TextStyle(
+      fontSize: 12,
+      color: cs.onSurfaceVariant,
+      height: 1.35,
+    );
+    final detailStyle = TextStyle(
+      fontSize: 11.5,
+      color: cs.onSurfaceVariant,
+      height: 1.35,
+    );
+
+    List<Widget> buttonsFor(ApprovalReview review) => [
       if (canReject)
         OutlinedButton(
           key: const ValueKey('reject_button'),
@@ -223,7 +245,7 @@ class SessionCardToolApprovalArea extends StatelessWidget {
       if (canApproveAlways)
         FilledButton.tonal(
           key: const ValueKey('approve_always_button'),
-          onPressed: onApproveAlways,
+          onPressed: review.canApprove ? onApproveAlways : null,
           style: FilledButton.styleFrom(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             minimumSize: const Size(0, 36),
@@ -245,7 +267,7 @@ class SessionCardToolApprovalArea extends StatelessWidget {
       if (canApprove)
         FilledButton(
           key: const ValueKey('approve_button'),
-          onPressed: onApprove,
+          onPressed: review.canApprove ? onApprove : null,
           style: FilledButton.styleFrom(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             minimumSize: const Size(0, 36),
@@ -262,68 +284,79 @@ class SessionCardToolApprovalArea extends StatelessWidget {
     ];
 
     return SessionApprovalSection(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            presentation.title,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: cs.onSurface,
+      child: ApprovalReviewGate(
+        toolUseId: permission.toolUseId,
+        permission: permission,
+        // Without a target, the summary is what is being approved.
+        subject: primaryTarget ?? presentation.summary,
+        subjectStyle: primaryTarget == null
+            ? summaryStyle
+            : _SessionPrimaryTargetCodeBlock.styleOf(context),
+        subjectInset: primaryTarget == null
+            ? 0
+            : _SessionPrimaryTargetCodeBlock.inset,
+        maxSubjectLines: _maxFoldedLines,
+        details: detailLines,
+        detailStyle: detailStyle,
+        builder: (context, review) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              presentation.title,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurface,
+              ),
             ),
-          ),
-          if (permission.autoReview?.isEscalated == true) ...[
-            const SizedBox(height: 6),
-            AutoReviewEscalationBadge(autoReview: permission.autoReview!),
-          ],
-          const SizedBox(height: 3),
-          ExpandableSummaryText(
-            text: presentation.summary,
-            style: TextStyle(
-              fontSize: 12,
-              color: cs.onSurfaceVariant,
-              height: 1.35,
+            if (permission.autoReview?.isEscalated == true) ...[
+              const SizedBox(height: 6),
+              AutoReviewEscalationBadge(autoReview: permission.autoReview!),
+            ],
+            const SizedBox(height: 3),
+            if (primaryTarget == null)
+              Text(
+                presentation.summary,
+                style: summaryStyle,
+                maxLines: review.isFolded ? _maxFoldedLines : null,
+                overflow: review.isFolded ? TextOverflow.ellipsis : null,
+              )
+            else ...[
+              ExpandableSummaryText(
+                text: presentation.summary,
+                style: summaryStyle,
+                maxLines: 2,
+                backgroundColor: sectionBg,
+              ),
+              const SizedBox(height: 8),
+              _SessionPrimaryTargetCodeBlock(
+                text: primaryTarget,
+                maxLines: review.isFolded ? _maxFoldedLines : null,
+              ),
+            ],
+            if (detailLines.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              ApprovalDetailLines(
+                lines: detailLines,
+                style: detailStyle,
+                review: review,
+              ),
+            ],
+            ApprovalReviewToggle(review: review),
+            const SizedBox(height: 10),
+            ApprovalReviewHint(review: review),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
+                children: buttonsFor(review),
+              ),
             ),
-            maxLines: 2,
-            backgroundColor: sectionBg,
-          ),
-          if (presentation.primaryTarget != null) ...[
-            const SizedBox(height: 8),
-            _SessionPrimaryTargetCodeBlock(text: presentation.primaryTarget!),
           ],
-          if (detailLines.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            ...detailLines
-                .take(5)
-                .map(
-                  (line) => Padding(
-                    padding: const EdgeInsets.only(bottom: 2),
-                    child: Text(
-                      line,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: cs.onSurfaceVariant,
-                        height: 1.35,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-          ],
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 6,
-              children: buttons,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

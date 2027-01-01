@@ -1345,6 +1345,8 @@
 
   "showMore": "もっと見る",
   "showLess": "閉じる",
+  "approvalShowFullRequest": "全文を表示",
+  "approvalReviewRequired": "承認するには、先に全文を表示してください。",
 
   "authErrorTitle": "Claudeの再ログインが必要です",
   "authErrorBody": "接続先の Mac / PC で Claude に再ログインしてください。",
