@@ -535,6 +535,7 @@ const FINISH_BEFORE_RESTART: ReadonlySet<ClientMessage["type"]> = new Set([
   "create_project",
   "initialize_git",
   "remove_worktree",
+  "terminal_open",
   "write_file",
   "git_commit",
   "git_push",

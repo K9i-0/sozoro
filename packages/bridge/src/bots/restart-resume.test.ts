@@ -533,6 +533,34 @@ describe("bot worker display names", () => {
     expect(createWorker).not.toHaveBeenCalled();
   });
 
+  it("counts a worker start and a project change until they have ended", async () => {
+    const { bot, command, deliver, service, setNextCreateWait } = await createEnv();
+    let release!: () => void;
+    setNextCreateWait(new Promise<void>(resolve => { release = resolve; }));
+    await command("execute", { operationId: randomUUID(), action: {
+      kind: "start", provider: "codex", projectId: "project", prompt: "work", useWorktree: false,
+    } });
+    expect(service.workCount).toBe(1);
+    release();
+    await vi.waitFor(() => expect(deliver).toHaveBeenCalledOnce());
+    expect(service.workCount).toBe(0);
+
+    const internals = service as unknown as {
+      projects: { apply(): Promise<void> };
+      applyProject(bot: unknown, op: unknown): Promise<void>;
+    };
+    vi.spyOn(internals.projects, "apply").mockImplementation(
+      () => new Promise(resolve => { release = resolve; }),
+    );
+    const change = internals.applyProject(bot, {
+      action: { kind: "project" }, status: "proposed", expiresAt: Date.now() + 60_000,
+    });
+    expect(service.workCount).toBe(1);
+    release();
+    await change;
+    expect(service.workCount).toBe(0);
+  });
+
   it("never retries an initial name over a manual rename", async () => {
     const { command, run, sessions, deliver, setNextCreateWait, server } = await createEnv();
     let release!: () => void;

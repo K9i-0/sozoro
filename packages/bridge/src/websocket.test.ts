@@ -6637,7 +6637,10 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     receive({ type: "list_sessions" });
     expect(bridge.countWork().requests).toBe(0);
     receive({ type: "start", projectPath: "/tmp/project-a" });
-    expect(bridge.countWork().requests).toBe(1);
+    const endStart = end;
+    receive({ type: "terminal_open", projectPath: "/tmp/project-a", requestId: "open", cols: 80, rows: 24 });
+    expect(bridge.countWork().requests).toBe(2);
+    endStart();
     end();
     await vi.waitFor(() => expect(bridge.countWork().requests).toBe(0));
 

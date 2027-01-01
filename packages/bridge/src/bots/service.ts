@@ -151,7 +151,8 @@ export class BotService {
   private turns = new Map<BotRecord, Turn>();
   private runner: WatchRunner;
   private scheduleRunner: ScheduleRunner;
-  private dryRuns = 0;
+  /** Dry runs of schedules, and projects that are being changed. */
+  private commandsRunning = 0;
   private timer?: NodeJS.Timeout;
   private active = false;
   private tickCount = 0;
@@ -225,7 +226,8 @@ export class BotService {
     const queued = [...this.queues].filter(([, turns]) => turns.length > 0);
     const busy = new Set([...this.turns.keys(), ...queued.map(([bot]) => bot)].map(bot => bot.id));
     for (const id of this.calls.keys()) busy.add(id);
-    return busy.size + this.runner.runningCount + this.scheduleRunner.runningCount + this.dryRuns;
+    return busy.size + this.runner.runningCount + this.scheduleRunner.runningCount +
+      this.operations.runningCount + this.commandsRunning;
   }
 
   get callsEnabled() { return this.active && process.env.BRIDGE_BOT_CALLS === "1"; }
@@ -936,11 +938,11 @@ export class BotService {
         (this.summaries.get(bot.id) ?? this.agents.get(bot.id))?.stop();
         return {};
       case "dryRunSchedule":
-        this.dryRuns++;
+        this.commandsRunning++;
         try {
           return await this.dryRunSchedule(bot, cmd) as unknown as Record<string, unknown>;
         } finally {
-          this.dryRuns--;
+          this.commandsRunning--;
         }
       case "propose":
         requireBot(cmd.action.kind !== "project", "invalid_arguments");
@@ -1046,6 +1048,7 @@ export class BotService {
     requireBot(op.action.kind === "project" && op.status === "proposed" &&
       (op.expiresAt ?? 0) > Date.now(), "proposal_unavailable");
     op.status = "starting";
+    this.commandsRunning++;
     this.changed(bot);
     try {
       await this.projects.apply(bot, op.action, () => this.current(bot) && op.status === "starting" &&
@@ -1056,6 +1059,7 @@ export class BotService {
       op.error = errorCode(error);
       throw error;
     } finally {
+      this.commandsRunning--;
       op.updatedAt = Date.now();
       if (this.current(bot)) this.changed(bot);
     }
