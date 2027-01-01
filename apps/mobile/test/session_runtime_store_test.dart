@@ -571,12 +571,19 @@ void main() {
       expect(store.isHistoryLoaded('s'), isTrue);
       expect(store.messages('s'), isEmpty);
 
+      store.clearHistory('s');
+      expect(texts('s'), isNull);
+      expect(store.isHistoryLoaded('s'), isFalse);
+
+      store.applyServerMessage('s', past(['a']));
+      store.applyServerMessage('s', const HistoryMessage(messages: []));
+      store.applyServerMessage('s', const HistoryMessage(messages: []));
+      expect(texts('s'), isNull, reason: 'a history without an older part');
+
+      // The screen moves on to another conversation.
+      store.applyServerMessage('s', past(['a']));
       store.migrateSession('s', 't');
       expect(texts('s'), isNull);
-      expect(texts('t'), ['b', 'c']);
-      expect(store.isHistoryLoaded('t'), isTrue);
-
-      store.clearHistory('t');
       expect(texts('t'), isNull);
       expect(store.isHistoryLoaded('t'), isFalse);
     });

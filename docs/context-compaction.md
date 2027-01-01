@@ -225,8 +225,9 @@ disk. These paths use existing protocol messages.
 - The runtime cache keeps the newest 200 messages of `past_history` (the part
   from before the session was resumed) next to the live messages, so a chat
   that was opened before shows both at once. The Bridge still sends both, and
-  its answer replaces what was cached. A rewind, an edit or a changed delivery
-  mode clears both.
+  its answer replaces what was cached; a history without `past_history` means
+  that nothing comes before it. A rewind, an edit or a changed delivery mode
+  clears both.
 - The cache lives in memory and belongs to a session id. After a restart of
   the app or the Bridge, the first opening loads the chat again.
 - `historyLoaded` tells an empty chat from one whose messages are on their

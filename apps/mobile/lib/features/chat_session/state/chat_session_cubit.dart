@@ -85,6 +85,10 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
   /// past_history contained, so another one must not replace them.
   bool _pastEntriesMoved = false;
 
+  /// The past entries were shown before the Bridge answered. They can be out
+  /// of date, e.g. when another device has rewound the conversation.
+  bool _pastEntriesCached = false;
+
   /// A past_history was not added because of messages missing after it.
   bool _pastHistorySkipped = false;
 
@@ -600,6 +604,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         );
         _applyUpdate(update, history);
       }
+      _pastEntriesCached = _pastEntryCount > 0;
     } catch (e, st) {
       logger.error(
         '[session:$sessionId] Failed to restore cached runtime messages',
@@ -740,11 +745,30 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     _pastEntryCount = 0;
     _pastHistoryLoaded = false;
     _pastEntriesMoved = false;
+    _pastEntriesCached = false;
     _pastHistorySkipped = false;
     _olderHistoryPager.reset();
   }
 
+  /// The Bridge has answered that nothing comes before the live messages.
+  void _dropOutdatedPastEntries() {
+    if (!_pastEntriesCached ||
+        _bridge.cachedSessionPastHistory(sessionId) != null) {
+      return;
+    }
+    final entries = state.entries.skip(_pastEntryCount).toList();
+    _forgetPastEntries();
+    emit(
+      state.copyWith(
+        entries: entries,
+        olderHistory: const OlderHistory(),
+        olderHistoryAvailable: false,
+      ),
+    );
+  }
+
   void _onMessage(ServerMessage msg) {
+    _dropOutdatedPastEntries();
     _olderHistoryPager.onMessage(msg);
     if (msg is SessionHistoryResetMessage) {
       final localUsers = state.entries
@@ -1104,13 +1128,16 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         entries.isNotEmpty &&
         (_pastEntriesMoved ||
             !olderHistory.isEmpty ||
-            olderHistoryAvailable && entries.length > _pastEntryCount)) {
+            olderHistoryAvailable &&
+                !_pastEntriesCached &&
+                entries.length > _pastEntryCount)) {
       // These messages are in the chat already, or others are missing between
       // them and the live ones. Scrolling up loads them in order.
       _pastHistorySkipped = true;
     } else if (originalMsg is PastHistoryMessage) {
       final liveEntries = entries.skip(_pastEntryCount).toList();
       _pastEntryCount = entriesToPrepend.length;
+      _pastEntriesCached = false;
       if (pagesOlderHistory) {
         olderHistoryAvailable = originalMsg.olderHistoryAvailable;
       }

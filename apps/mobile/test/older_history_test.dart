@@ -561,6 +561,33 @@ void main() {
       expect(latest(), _range(800, 1010));
     });
 
+    test('removes what another device has rewound', () async {
+      open(_rows(1000));
+      await receive([_past(_rows(1000)), _history(1000, 1001)]);
+      await reenter();
+      await receive([_past(_rows(900)), _history(900, 901)]);
+      // The merge of live messages keeps the last one, as on a reconnect.
+      expect(latest(), [..._range(700, 901), 1000]);
+
+      await reenter();
+      expect(latest(), _range(700, 901));
+      await receive([_history(900, 901)]);
+      expect(latest(), [900]);
+      expect(cubit.state.olderHistoryAvailable, isFalse);
+      await reenter();
+      expect(latest(), [900]);
+    });
+
+    test('has no hole when messages were dropped in the meantime', () async {
+      open(_rows(700));
+      await receive([_past(_rows(300)), _history(300, 303)]);
+      await reenter();
+      await receive([_past(_rows(300)), _history(600, 700, older: true)]);
+      expect(latest(), _range(600, 700));
+      await loadOlder();
+      expect(older(), _range(400, 600));
+    });
+
     test('has no hole when the live messages were trimmed', () async {
       open(_rows(600));
       await receive([_past(_rows(300)), _history(300, 600)]);

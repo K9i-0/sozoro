@@ -56,8 +56,9 @@ class SessionRuntimeState {
   bool olderHistoryAvailable = false;
 
   /// The newest messages from before the session was resumed. They come before
-  /// [messages] and do not change while the session runs.
+  /// [messages].
   PastHistoryMessage? pastHistory;
+  bool _pastHistoryConfirmed = false;
 
   /// The Bridge has sent the history, which can be empty.
   bool historyLoaded = false;
@@ -89,6 +90,7 @@ class SessionRuntimeStore {
     state.cachedHistorySeq = 0;
     state.olderHistoryAvailable = false;
     state.pastHistory = null;
+    state._pastHistoryConfirmed = false;
     state.historyLoaded = false;
   }
 
@@ -140,11 +142,15 @@ class SessionRuntimeStore {
     _recordSessionMetadata(state, message);
     if (message is PastHistoryMessage) {
       state.pastHistory = message.newest(maxMessagesPerSession);
+      state._pastHistoryConfirmed = true;
       return;
     }
     if (message is HistoryMessage ||
         message is HistorySnapshotMessage ||
         message is HistoryDeltaMessage) {
+      // The Bridge sends past_history first, unless there is none (anymore).
+      if (!state._pastHistoryConfirmed) state.pastHistory = null;
+      state._pastHistoryConfirmed = false;
       state.historyLoaded = true;
     }
     if (_shouldIgnore(message)) {
@@ -289,8 +295,6 @@ class SessionRuntimeStore {
     target._missingInputs
       ..clear()
       ..addAll(source._missingInputs);
-    target.pastHistory ??= source.pastHistory;
-    target.historyLoaded |= source.historyLoaded;
     target.projectPath ??= source.projectPath;
     target.explorerHistory = source.explorerHistory;
     _trim(target);
