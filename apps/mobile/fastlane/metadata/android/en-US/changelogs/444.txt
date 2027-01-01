@@ -1,0 +1,8 @@
+• Attach any file: Send up to 10 files of any type (512 MB each) to any AI tool.
+• Photos and files sent without a message no longer get a question added.
+• Usage: Tokens and estimated costs by model, now with GitHub Copilot tokens.
+• Declined message? Edit it, switch models, or hand it off from the error.
+• Open sub-agent conversations.
+• Commands and skills you use most come first in suggestions.
+• Android: Fixed picking large files and keeping file names.
+Requires Bridge 1.175.0 or later.
