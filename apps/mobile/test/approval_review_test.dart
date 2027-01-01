@@ -5,6 +5,7 @@ import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/approval_review.dart';
 import 'package:ccpocket/widgets/session_card/approval_areas.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -289,6 +290,9 @@ void main() {
     testWidgets(
       '${codex ? 'Codex' : 'Claude'} approval shortcut waits for the review',
       (tester) async {
+        final modifier = defaultTargetPlatform == TargetPlatform.macOS
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft;
         final bridge = MockBridgeService();
         addTearDown(bridge.dispose);
         await tester.pumpWidget(
@@ -304,9 +308,9 @@ void main() {
         await pumpN(tester);
 
         Future<void> shortcut() async {
-          await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+          await tester.sendKeyDownEvent(modifier);
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-          await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+          await tester.sendKeyUpEvent(modifier);
           await pumpN(tester);
         }
 
@@ -319,6 +323,11 @@ void main() {
         await shortcut();
         expect(findSentMessage(bridge, 'approve')?['id'], 'tu');
       },
+      variant: TargetPlatformVariant({
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      }),
     );
   }
 }
