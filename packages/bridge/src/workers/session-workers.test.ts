@@ -656,3 +656,47 @@ it("inherits the parent roots for another registration sharing the primary direc
   expect(bridge.pendingSessionWorkspaces.get(worker.id)?.rootPaths ?? []).not.toContain(other);
   expect(claudes[1].options.additionalDirectories ?? []).not.toContain(other);
 });
+
+it("limits a cross-project worker to its parent across restarts and direct calls", async () => {
+  const outside = async () => openParent({newSessionId: "00000000-0000-4000-8000-00000000000b"}, other);
+  const first = await openParent();
+  const target = await outside();
+  vi.spyOn(bridge.workerApprovals, "ask").mockResolvedValue("once");
+  const result = await call(first, "start_worker", {provider: "claude", project: other, prompt: "Check"});
+  expect(result.isError).toBeFalsy();
+  const [worker] = workers();
+  const verify = async (id: string, peer: string, parent?: string) => {
+    const messenger = manager().sessionMessenger!;
+    manager().renameSession(peer, "Private");
+    messenger.onUserInput(id, "@Private");
+    const listed = await call(id, "list_sessions");
+    expect(listed.text).not.toContain(peer);
+    if (parent) {
+      expect(listed.text).toContain(parent);
+      expect((await call(parent, "list_sessions")).text).toContain(id);
+    }
+    for (const to of [peer, "Private", "Private (" + peer + ")"]) {
+      expect((await call(id, "read_session", {session: to})).isError).toBe(true);
+      expect(messenger.callTool(id, "send_message", {to, message: "hi"}).isError).toBe(true);
+    }
+    expect(messenger.send(peer, id, "hello", false).isError).toBe(true);
+    expect(messenger.readSession(peer, id).isError).toBe(true);
+  };
+  await verify(worker.id, target, first);
+  bridge.close();
+  bridge = newBridge();
+  const resumed = manager().create(other, {sessionId: worker.claudeSessionId!});
+  await (manager().get(resumed)!.process as any).waitUntilReady();
+  const peer = await outside();
+  await verify(resumed, peer);
+  const parent = await openParent({newSessionId: undefined, sessionId: "00000000-0000-4000-8000-00000000000a"});
+  await verify(resumed, peer, parent);
+  const rewind = manager().create(other, {}, undefined, undefined, "claude", undefined, { continuesWorker: true });
+  const session = manager().get(rewind)!;
+  bridge.sessionWorkers.continueAs(worker.claudeSessionId!, session);
+  expect(bridge.sessionWorkers.parentOnly(rewind)).toBe(true);
+  session.claudeSessionId = "rewound";
+  bridge.sessionWorkers.sessionUpdated(session);
+  expect(bridge.sessionWorkers.parentOnly(rewind)).toBe(true);
+  expect(bridge.sessionWorkers.owns(parent, rewind)).toBe(true);
+});

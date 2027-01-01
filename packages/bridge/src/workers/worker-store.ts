@@ -18,6 +18,7 @@ const recordSchema = z.object({
   conversationId: z.string().min(1),
   name: z.string(),
   createdAt: z.number(),
+  parentOnly: z.boolean().optional(),
   parent: z.object({
     provider: z.enum(PROVIDERS),
     conversationId: z.string().optional(),

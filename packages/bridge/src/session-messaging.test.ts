@@ -1094,6 +1094,7 @@ describe("workers of a session", () => {
     const worker = env.add("worker", { provider: "codex", projectRoots: ["/other"] });
     const host = {
       isWorker: (id: string) => id === "worker",
+      parentOnly: () => false,
       owns: (id: string, workerId: string) => id === "parent" && workerId === "worker",
       closesCompleted,
       start: vi.fn(async () => ({ text: "started" })),
@@ -1138,6 +1139,42 @@ describe("workers of a session", () => {
     expect(host.stop).not.toHaveBeenCalled();
     expect(await messenger.toolsFor("parent").call("start_worker", { a: 1 })).toEqual({ text: "started" });
     expect(host.start).toHaveBeenCalledWith("parent", { a: 1 });
+  });
+
+  it("keeps peer provenance after reply_later and settlement until turn end", async () => {
+    const { messenger, host, parent, worker, finishTurn } = workerSetup();
+    const update = vi.fn(async () => ({text: "proposed"}));
+    messenger.setWorkerHost({...host, updateWorkerPolicy: update});
+    const propose = () => messenger.toolsFor("parent").call("update_worker_policy", {scope: "global"});
+    parent.free = true;
+    parent.status = "idle";
+    messenger.onUserInput("parent", `@${worker.name}`);
+    messenger.send("worker", "parent", "question", true);
+    expect(messenger.replyLater("parent").isError).toBeFalsy();
+    expect((await propose()).isError).toBe(true);
+    expect(messenger.send("parent", "worker", "answer", false).isError).toBeFalsy();
+    expect((await propose()).isError).toBe(true);
+    expect(update).not.toHaveBeenCalled();
+    finishTurn("parent");
+    messenger.onUserInput("parent", "my preference");
+    expect((await propose()).text).toBe("proposed");
+  });
+
+  it("blocks policy proposals on steered turns and turns started by a reply", async () => {
+    const { messenger, host, parent, worker, finishTurn } = workerSetup();
+    const update = vi.fn(async () => ({text: "proposed"}));
+    messenger.setWorkerHost({...host, updateWorkerPolicy: update});
+    const propose = () => messenger.toolsFor("parent").call("update_worker_policy", {scope: "global"});
+    messenger.onUserInput("parent", `@${worker.name}`);
+    messenger.send("worker", "parent", "supplement", false);
+    expect(parent.steered).toHaveLength(1);
+    expect((await propose()).isError).toBe(true);
+    finishTurn("parent");
+    messenger.send("parent", "worker", "question", true);
+    finishTurn("worker");
+    expect(parent.delivered).toHaveLength(1);
+    expect((await propose()).isError).toBe(true);
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("blocks update_worker_policy for workers and during peer-message turns", async () => {

@@ -102,14 +102,19 @@ export class SessionWorkers implements SessionWorkerHost {
     return this.server.sessionManager.isWorker(sessionId);
   }
 
+  parentOnly(sessionId: string): boolean {
+    const session = this.server.sessionManager.get(sessionId);
+    return !!session && this.recordOf(session)?.parentOnly === true;
+  }
+
   get closesCompleted(): boolean {
     return this.store.defaults.autoCloseWorkers;
   }
 
   private recordOf(session: SessionInfo): WorkerRecord | undefined {
-    return session.claudeSessionId
-      ? this.store.worker(session.provider, session.claudeSessionId)
-      : undefined;
+    // Keep the original restrictions until the new id has been recorded.
+    const id = this.renumbered.get(session) ?? session.claudeSessionId;
+    return id ? this.store.worker(session.provider, id) : undefined;
   }
 
   originOf(session: SessionInfo): WorkerOrigin | undefined {
@@ -158,9 +163,9 @@ export class SessionWorkers implements SessionWorkerHost {
   sessionUpdated(session: SessionInfo | undefined): void {
     const previous = session && this.renumbered.get(session);
     if (!previous || !session.claudeSessionId) return;
-    this.renumbered.delete(session);
     try {
       this.store.move(session.provider, previous, session.claudeSessionId);
+      this.renumbered.delete(session);
     } catch (error) {
       console.error("[workers] Could not record the new id of a worker:", error);
     }
@@ -288,6 +293,7 @@ export class SessionWorkers implements SessionWorkerHost {
     let remember = false;
     let granted = false;
     if (pair) {
+      check(parent.claudeSessionId, "Wait for the parent conversation to be ready.");
       granted = persistent && this.server.workerApprovals.allows(pair);
       if (!granted) {
         const choice = await this.server.workerApprovals.ask({
@@ -357,6 +363,7 @@ export class SessionWorkers implements SessionWorkerHost {
         conversationId: session.claudeSessionId,
         name,
         createdAt: Date.now(),
+        ...(pair ? { parentOnly: true } : {}),
         parent: {
           provider: parent.provider,
           ...(parent.claudeSessionId ? { conversationId: parent.claudeSessionId } : {}),
