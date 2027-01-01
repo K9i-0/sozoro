@@ -2188,6 +2188,10 @@ sealed class ServerMessage {
             .map((p) => UsageInfo.fromJson(p as Map<String, dynamic>))
             .toList(),
       ),
+      'worker_review' => WorkerReviewMessage(
+        json['id'] as String,
+        json['details'] as Map<String, dynamic>?,
+      ),
       'worker_policy_result' => WorkerPolicyResultMessage(
         requestId: json['requestId'] as String?,
         policy:
@@ -5685,6 +5689,12 @@ class TokenUsageResultMessage implements ServerMessage {
       value is String ? DateTime.tryParse('${value}T00:00:00Z') : null;
 }
 
+class WorkerReviewMessage implements ServerMessage {
+  const WorkerReviewMessage(this.id, this.details);
+  final String id;
+  final Map<String, dynamic>? details;
+}
+
 class WorkerPolicyResultMessage implements ServerMessage {
   final String? requestId;
   final Map<String, dynamic> policy;
@@ -7563,6 +7573,7 @@ class ClientMessage {
     int protocolVersion = appProtocolMaxVersion,
     int minimumProtocolVersion = appProtocolMinVersion,
     List<String> supportedServerMessages = const [
+      'worker_review',
       'bot_response',
       'bot_update',
       'agent_activity',
@@ -9017,6 +9028,9 @@ class ClientMessage {
 
   factory ClientMessage.getTokenUsage() =>
       ClientMessage._({'type': 'get_token_usage'});
+
+  factory ClientMessage.workerDecision(String id, String choice) =>
+      ClientMessage._({'type': 'worker_decision', 'id': id, 'choice': choice});
 
   factory ClientMessage.getWorkerPolicy({String? requestId}) =>
       ClientMessage._({'type': 'get_worker_policy', 'requestId': ?requestId});

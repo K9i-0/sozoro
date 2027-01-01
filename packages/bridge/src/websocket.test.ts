@@ -709,6 +709,45 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     }
   });
 
+  it("accepts a worker review only from an opted-in socket", async () => {
+    const bridge = new BridgeWebSocketServer({ server: httpServer });
+    vi.spyOn(bridge as any, "refreshConnectionMetadata").mockImplementation(() => {});
+    httpServer.listen(0, "127.0.0.1");
+    await once(httpServer, "listening");
+    const port = (httpServer.address() as { port: number }).port;
+    const sockets: WebSocket[] = [];
+    async function connect(supportedServerMessages: string[]) {
+      const socket = new WebSocket("ws://127.0.0.1:" + port);
+      sockets.push(socket);
+      const messages: any[] = [];
+      socket.on("message", data => messages.push(JSON.parse(data.toString())));
+      await once(socket, "open");
+      const send = (data: unknown) => socket.send(JSON.stringify(data));
+      send({ type: "client_capabilities", protocolVersion: 1, minimumProtocolVersion: 1, supportedServerMessages });
+      send({ type: "get_worker_policy", requestId: "ready" });
+      await vi.waitFor(() => expect(messages.some(m => m.requestId === "ready")).toBe(true));
+      return { send, messages };
+    }
+    try {
+      const legacy = await connect(["projects"]);
+      expect(await bridge.workerApprovals.ask({kind: "policy"})).toBe("deny");
+      const app = await connect(["worker_review"]);
+      const pending = bridge.workerApprovals.ask({kind: "policy"});
+      await vi.waitFor(() => expect(app.messages.some(m => m.type === "worker_review")).toBe(true));
+      const { id } = app.messages.find(m => m.type === "worker_review");
+      legacy.send({type: "worker_decision", id, choice: "deny"});
+      legacy.send({type: "get_worker_policy", requestId: "sync"});
+      await vi.waitFor(() => expect(legacy.messages.some(m => m.requestId === "sync")).toBe(true));
+      expect(legacy.messages.some(m => m.type === "worker_review")).toBe(false);
+      app.send({type: "worker_decision", id, choice: "once"});
+      await expect(pending).resolves.toBe("once");
+      await vi.waitFor(() => expect(app.messages).toContainEqual({type: "worker_review", id, details: null}));
+    } finally {
+      for (const socket of sockets) socket.terminate();
+      bridge.close();
+    }
+  });
+
   it("enables bots by default, limits invalidations to compatible clients and disables live", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sozoro-bots-ws-"));
     vi.stubEnv("SOZORO_BOTS_DIR", dir);

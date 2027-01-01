@@ -352,9 +352,9 @@ export class WorkerPolicyStore {
   }
 
   /**
-   * Apply a conversational update from `update_worker_policy`.
+   * Preview a conversational update from `update_worker_policy`.
    */
-  updateFromTool(input: WorkerPolicyToolUpdate): {
+  previewToolUpdate(input: WorkerPolicyToolUpdate): {
     scope: WorkerPolicyScope;
     changed: boolean;
     summary: string;
@@ -446,7 +446,6 @@ export class WorkerPolicyStore {
       };
     }
 
-    this.commitScope(input.scope, key, next);
     return {
       scope: cloneScope(next),
       changed: true,
@@ -591,7 +590,7 @@ export function formatWorkerPolicyPrompt(
     }
   }
   lines.push(
-    "- Before starting a worker when choosing provider, model, effort, or checking quota/usage, call get_worker_context. Worker policy can only be changed in Sozoro settings.",
+    "- Before starting a worker when choosing provider, model, effort, or checking quota/usage, call get_worker_context. For lasting user preferences, propose update_worker_policy when available. Each change requires approval in Sozoro.",
   );
   return lines.join("\n");
 }

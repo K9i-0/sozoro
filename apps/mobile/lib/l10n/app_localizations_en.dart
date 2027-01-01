@@ -6525,7 +6525,35 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get workerPolicyHint =>
-      'Just tell a bot or a session what you prefer, and it is saved automatically. Here you can review and adjust what was saved.';
+      'Changes proposed in chat are saved only after your approval.';
+
+  @override
+  String get workerLaunchReview => 'Start a worker in another project?';
+
+  @override
+  String get workerLaunchOnce => 'Allow once';
+
+  @override
+  String get workerLaunchAlways => 'Always allow this direction';
+
+  @override
+  String get workerLaunchGrants => 'Cross-project worker permissions';
+
+  @override
+  String get workerPolicyReview => 'Save these worker policy changes?';
+
+  @override
+  String get workerFrom => 'From';
+
+  @override
+  String get workerTo => 'To';
+
+  @override
+  String get workerNoGrants => 'No saved permissions';
+
+  @override
+  String get workerLaunchWarning =>
+      'The worker may edit files and run commands. A saved permission covers future tasks from this project to the destination.';
 
   @override
   String get workerPolicyBlockedTools => 'Tools not used for workers';
@@ -6548,7 +6576,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get workerPolicyNoRules =>
-      'No rules yet. They are added when you mention a preference in a chat.';
+      'No rules yet. Rules proposed in chat are added after approval.';
 
   @override
   String get workerPolicyAddRule => 'Add rule';

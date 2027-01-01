@@ -262,7 +262,46 @@ export class SessionWorkers implements SessionWorkerHost {
     };
     this.starting.set(key, reservation);
 
-    const place = await this.resolvePlace(parent, text(args.project), useWorktree);
+    const project = text(args.project);
+    const cross = project && this.namedPlace(project).projectPath !== parent.projectPath;
+    const place = await this.resolvePlace(parent, project, useWorktree);
+    const reviewMode = this.permissionMode(provider);
+    const describePair = () => {
+      const workspace = workspaceForRuntimeSession(this.server, parent);
+      const endpoint = (projectId: string | undefined, paths: string[]) => {
+        const roots = paths.map(path => {
+          const real = this.server.bots.scope.allowedPath(path);
+          check(real && this.allowedDirectory(path), "Project is no longer available.");
+          return real;
+        });
+        const registered = this.registeredProjects().find(p => p.id === projectId &&
+          JSON.stringify(p.roots.map(path => this.server.bots.scope.allowedPath(path))) === JSON.stringify(roots));
+        return { projectId: registered?.id ?? "", roots };
+      };
+      return {
+        source: endpoint(workspace?.projectId, workspace?.rootPaths ?? [parent.projectPath, ...(parent.additionalRoots ?? [])]),
+        target: endpoint(place.workspace?.projectId, place.workspace?.rootPaths ?? [place.projectPath]),
+      };
+    };
+    const pair = cross ? describePair() : undefined;
+    const persistent = !!(pair?.source.projectId && pair.target.projectId);
+    let remember = false;
+    let granted = false;
+    if (pair) {
+      granted = persistent && this.server.workerApprovals.allows(pair);
+      if (!granted) {
+        const choice = await this.server.workerApprovals.ask({
+          kind: "launch", requester: displayName(parent) + " · " + parentId,
+          ...pair, provider, prompt, useWorktree, worktreeBranch,
+          permissionMode: reviewMode,
+        }, persistent);
+        check(
+          choice === "once" || (persistent && choice === "always"),
+          "Worker launch denied or expired. Open an updated Sozoro app to review.",
+        );
+        remember = persistent && choice === "always";
+      }
+    }
     const projectKeys = this.projectKeysForPlace(place.workspace?.projectId, place.projectPath);
     const policy = this.server.workerPolicyStore.resolve({ projectKeys });
     check(
@@ -278,6 +317,17 @@ export class SessionWorkers implements SessionWorkerHost {
     if (isAcpProvider(provider)) await manager.prepareWorkerRelay();
     check(manager.get(parentId) === parent, "This session was stopped.");
 
+    if (pair) {
+      const fresh = await this.resolvePlace(parent, project, useWorktree);
+      check(manager.get(parentId) === parent && !this.isWorker(parentId) &&
+        settings.permissionMode === reviewMode && this.permissionMode(provider) === reviewMode &&
+        JSON.stringify(fresh) === JSON.stringify(place) &&
+        JSON.stringify(describePair()) === JSON.stringify(pair) &&
+        (!granted || this.server.workerApprovals.allows(pair)) &&
+        !this.server.workerPolicyStore.resolve({projectKeys}).disabledProviders.includes(provider),
+        "Worker launch context changed.");
+      if (remember) this.server.workerApprovals.remember(pair);
+    }
     const session = await this.launch(this.server, {
       provider,
       ...place,
@@ -473,7 +523,7 @@ export class SessionWorkers implements SessionWorkerHost {
       .slice(0, PROJECTS_MAX)
       .map(({ id, name, roots }) => `- "${sessionMessageName(name)}" (id ${id}): ${roots.join(", ")}`);
     const more = projects.length - PROJECTS_MAX;
-    return `Registered projects (workers are restricted to the current project):\n${lines.join("\n")}${more > 0 ? `\n… and ${more} more` : ""}`;
+    return `Registered projects (other projects require approval in Sozoro):\n${lines.join("\n")}${more > 0 ? `\n… and ${more} more` : ""}`;
   }
 
   private async resolvePlace(
@@ -519,10 +569,9 @@ export class SessionWorkers implements SessionWorkerHost {
         `${root} contains the Bridge's own data directory, so no worker can be started there. Name a project directory instead.`,
       );
     }
-    if (project) {
-      // A tool argument must never expand the workspace selected by the user.
-      check(place.projectPath === parent.projectPath,
-        "Workers can only run in the current session's project.");
+    // A different registration can share the primary root but add other
+    // directories. Only inherit the parent's original workspace in that case.
+    if (project && place.projectPath === parent.projectPath) {
       return this.resolvePlace(parent, undefined, useWorktree);
     }
     if (!useWorktree) return place;
@@ -530,6 +579,7 @@ export class SessionWorkers implements SessionWorkerHost {
     const main = await mainCheckoutOf(place.projectPath);
     if (main) {
       // This directory is itself a worktree, opened as a project.
+      check(!project || !holdsHookApprovals(main), "Unsafe main checkout.");
       place.projectPath = main;
       place.workspace = undefined;
       check(
@@ -759,15 +809,17 @@ export class SessionWorkers implements SessionWorkerHost {
     return { text: body };
   }
 
-  updateWorkerPolicy(
+  async updateWorkerPolicy(
     sessionId: string,
     args: Record<string, unknown>,
-  ): SessionToolResult {
+  ): Promise<SessionToolResult> {
     const session = this.server.sessionManager.get(sessionId);
     if (!session) {
       return { text: "This session is not running any more.", isError: true };
     }
-    const result = applyWorkerPolicyToolCall(this.server, args, {
+    const result = await applyWorkerPolicyToolCall(this.server, args, {
+      requester: displayName(session) + " · " + sessionId + " · " + session.projectPath,
+      current: () => this.server.sessionManager.get(sessionId) === session && !this.isWorker(sessionId),
       allowBotScope: false,
       resolveProjectScopeKey: (projectArg) =>
         this.resolveSessionProjectKeys(session, projectArg).primaryKey,

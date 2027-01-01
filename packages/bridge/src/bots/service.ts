@@ -1122,7 +1122,7 @@ export class BotService {
         remember: memory && (args => memory.stage(args)),
         forget: memory && direct ? args => memory.forget(args) : undefined,
         getWorkerContext: args => this.workerContextForBot(bot, args),
-        updateWorkerPolicy: direct ? args => this.updateWorkerPolicyForBot(bot, args) : undefined,
+        updateWorkerPolicy: direct ? args => this.updateWorkerPolicyForBot(bot, args, () => !escalated && current()) : undefined,
         current: () => !escalated && current(), canPropose: !!repair || (turn.via === "user" && !deviceChange), sources,
         listed: turn.via === "user" ? listed : undefined,
         projects: () => this.scope.projects(bot).map(({ id, name, roots }) => ({ id, name, roots })),
@@ -1311,8 +1311,9 @@ export class BotService {
     });
   }
 
-  private updateWorkerPolicyForBot(bot: BotRecord, args: Record<string, unknown>): { text: string; isError?: boolean } {
-    const result = applyWorkerPolicyToolCall(this.server, args, {
+  private async updateWorkerPolicyForBot(bot: BotRecord, args: Record<string, unknown>, current: () => boolean) {
+    const result = await applyWorkerPolicyToolCall(this.server, args, {
+      requester: "Bot · " + bot.name + " · " + bot.id, current,
       allowBotScope: true,
       botId: bot.id,
       resolveProjectScopeKey: projectArg => {

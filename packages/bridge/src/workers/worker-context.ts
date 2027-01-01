@@ -123,16 +123,18 @@ export async function buildWorkerContext(
 }
 
 export interface UpdateWorkerPolicyContext {
+  requester: string;
+  current: () => boolean;
   allowBotScope: boolean;
   botId?: string;
   resolveProjectScopeKey: (projectArg?: string) => string | undefined;
 }
 
-export function applyWorkerPolicyToolCall(
+export async function applyWorkerPolicyToolCall(
   server: BridgeWebSocketServer,
   args: Record<string, unknown>,
   context: UpdateWorkerPolicyContext,
-): { text: string; isError?: boolean; changed?: boolean; scope?: WorkerPolicyScopeKind; scopeKey?: string } {
+): Promise<{ text: string; isError?: boolean; changed?: boolean; scope?: WorkerPolicyScopeKind; scopeKey?: string }> {
   try {
     const rawScope = typeof args.scope === "string" ? args.scope.trim() : "";
     requireBot(
@@ -216,7 +218,8 @@ export function applyWorkerPolicyToolCall(
           })()
         : undefined;
 
-    const result = server.workerPolicyStore.updateFromTool({
+    const store = server.workerPolicyStore;
+    const result = store.previewToolUpdate({
       scope,
       scopeKey,
       disabledProviders,
@@ -227,6 +230,16 @@ export function applyWorkerPolicyToolCall(
     });
 
     if (result.changed) {
+      const choice = await server.workerApprovals.ask({
+        kind: "policy", requester: context.requester, scope, scopeKey,
+        before: store.getScope(scope, scopeKey), after: result.scope,
+      });
+      if (choice !== "once" || !context.current() || store.version !== result.version) {
+        return { text: "Worker policy change denied, expired or stale. Review in Sozoro.", isError: true };
+      }
+      result.version = store.replaceScope({
+        version: result.version, scope, scopeKey, ...result.scope,
+      }).version;
       server.broadcast({
         type: "worker_policy_updated",
         scope,

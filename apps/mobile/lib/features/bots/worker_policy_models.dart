@@ -114,11 +114,13 @@ class WorkerPolicySnapshot {
   const WorkerPolicySnapshot({
     required this.version,
     required this.global,
+    this.grants = const [],
     this.projects = const {},
     this.bots = const {},
   });
 
   final int version;
+  final List<Map<String, dynamic>> grants;
   final WorkerPolicyScope global;
   final Map<String, WorkerPolicyScope> projects;
   final Map<String, WorkerPolicyScope> bots;
@@ -145,6 +147,8 @@ class WorkerPolicySnapshot {
       }
     }
     return WorkerPolicySnapshot(
+      grants:
+          (json['grants'] as List?)?.cast<Map<String, dynamic>>() ?? const [],
       version: (json['version'] as num?)?.toInt() ?? 0,
       global: WorkerPolicyScope.fromJson(
         json['global'] as Map<String, dynamic>?,
