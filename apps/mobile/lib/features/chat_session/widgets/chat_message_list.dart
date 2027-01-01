@@ -726,6 +726,9 @@ class _ChatMessageListState extends State<ChatMessageList> {
         compacting: compacting,
         filter: filter,
       );
+      widget.scrollController.shiftTargetIndex(
+        timeline.olderKeys.length - _olderEntryKeys.length,
+      );
       _projectedEntries = timeline.entries;
       _olderEntryKeys = timeline.olderKeys;
     }

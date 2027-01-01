@@ -62,6 +62,7 @@ class IndexedScrollController extends ScrollController {
   bool _isAutoScrolling = false;
   bool _disposed = false;
   int _scrollToken = 0;
+  int _targetIndex = 0;
 
   /// Whether a programmatic [scrollToIndex] operation is currently running.
   bool get isAutoScrolling => _isAutoScrolling;
@@ -76,6 +77,11 @@ class IndexedScrollController extends ScrollController {
       _tagMap.remove(index);
     }
   }
+
+  /// Keeps an in-flight [scrollToIndex] on its item after [count] items were
+  /// inserted before it, or removed if negative. Call it while the list with
+  /// the new indices is built.
+  void shiftTargetIndex(int count) => _targetIndex += count;
 
   /// Cancels any in-flight [scrollToIndex] operation.
   void cancelAutoScroll() {
@@ -106,6 +112,7 @@ class IndexedScrollController extends ScrollController {
 
     final token = ++_scrollToken;
     _isAutoScrolling = true;
+    _targetIndex = index;
 
     void onControllerScroll() {
       if (_disposed || _scrollToken != token || !hasClients) return;
@@ -132,6 +139,7 @@ class IndexedScrollController extends ScrollController {
       for (var step = 0; step < _kMaxSearchSteps; step++) {
         if (isCancelled()) return;
 
+        final index = _targetIndex;
         final existing = _tagMap[index];
         if (existing != null &&
             existing.mounted &&
@@ -252,7 +260,7 @@ class IndexedScrollController extends ScrollController {
       // shifted extents during the animation.
       for (var pass = 0; pass <= _kMaxRefinementPasses; pass++) {
         if (isCancelled()) return;
-        final targetState = _tagMap[index];
+        final targetState = _tagMap[_targetIndex];
         if (targetState == null || !targetState.mounted) return;
 
         final targetOffset = _offsetForTag(

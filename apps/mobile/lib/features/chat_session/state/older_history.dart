@@ -437,13 +437,12 @@ LoadedHistoryMatch? findLoadedHistory(
     var index = matched;
     var first = entryIndex;
     for (var i = entryIndex - 1; i >= 0 && index > 0; i--) {
-      final text = _entryText(entries[i]);
-      if (text == null) continue;
+      if (_entryText(entries[i]) == null) continue;
       var row = index - 1;
       while (row > 0 && _rowText(rows[row]) == null) {
         row--;
       }
-      if (_rowText(rows[row]) != text) break;
+      if (!_isSameText(rows[row], entries[i])) break;
       index = row;
       first = i;
     }
@@ -467,22 +466,39 @@ bool _isSavedMessage(ChatEntry entry) =>
 /// up to the end of the conversation if it is shorter.
 int? _indexOfEqualTexts(List<PastMessage> rows, List<ChatEntry> entries) {
   const enough = 3;
-  final wanted = entries.map(_entryText).nonNulls.take(enough).toList();
+  final wanted = entries
+      .where((entry) => _entryText(entry) != null)
+      .take(enough)
+      .toList();
   if (wanted.isEmpty) return null;
   final texts = [
     for (final (index, row) in rows.indexed)
-      if (_rowText(row) case final text?) (index: index, text: text),
+      if (_rowText(row) != null) index,
   ];
   int? found;
   for (var i = 0; i + wanted.length <= texts.length; i++) {
-    if (!wanted.indexed.every((text) => texts[i + text.$1].text == text.$2) ||
+    if (!wanted.indexed.every(
+          (entry) => _isSameText(rows[texts[i + entry.$1]], entry.$2),
+        ) ||
         wanted.length < enough && i + wanted.length != texts.length) {
       continue;
     }
     if (found != null) return null;
-    found = texts[i].index;
+    found = texts[i];
   }
   return found;
+}
+
+/// Whether [row] and [entry] say the same and have no different ids.
+bool _isSameText(PastMessage row, ChatEntry entry) {
+  final id = switch (entry) {
+    UserChatEntry(:final messageUuid) => messageUuid,
+    ServerChatEntry(message: AssistantServerMessage(:final messageUuid)) =>
+      messageUuid,
+    _ => null,
+  };
+  return _rowText(row) == _entryText(entry) &&
+      (id == null || id.isEmpty || row.uuid == null || row.uuid == id);
 }
 
 Iterable<String> _contentKeys(String? uuid, List<AssistantContent> content) => [

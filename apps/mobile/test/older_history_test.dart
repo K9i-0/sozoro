@@ -788,6 +788,21 @@ void main() {
       expect(found, (index: 0, matched: 0, isLaterMessage: true));
     });
 
+    test('does not take an equal text with another id for the same', () {
+      final rows = [for (var i = 0; i < 5; i++) _row(i)];
+      List<ChatEntry> chat(String? id) => [
+        for (var i = 1; i < 4; i++)
+          ServerChatEntry(
+            AssistantServerMessage(
+              messageUuid: id == null ? null : '$id$i',
+              message: (_live(i) as AssistantServerMessage).message,
+            ),
+          ),
+      ];
+      expect(findLoadedHistory(rows, chat('other')), isNull);
+      expect(findLoadedHistory(rows, chat(null))?.index, 1);
+    });
+
     test('compares texts when there are no ids', () {
       final rows = ['ok', 'a', 'ok', 'b', 'c', 'd'].map(said).toList();
       expect(findLoadedHistory(rows, texts(['ok', 'b', 'c']))?.index, 2);
@@ -804,6 +819,7 @@ void main() {
 
   group('chat list', () {
     late IndexedScrollController controller;
+    late ValueNotifier<UserChatEntry?> jump;
     late ValueNotifier<bool> reading;
 
     Future<void> show(
@@ -817,6 +833,8 @@ void main() {
       reading = ValueNotifier(false);
       addTearDown(controller.dispose);
       addTearDown(reading.dispose);
+      jump = ValueNotifier(null);
+      addTearDown(jump.dispose);
       controller.addListener(
         () => reading.value = isReadingHistoryAt(controller.offset),
       );
@@ -844,6 +862,7 @@ void main() {
                   onRetryMessage: null,
                   collapseToolResults: null,
                   isReadingHistoryListenable: reading,
+                  scrollToUserEntry: jump,
                   displayFilter: filter,
                 ),
               ),
@@ -938,6 +957,27 @@ void main() {
       expect(visible(tester).last, 2599);
       expect(cubit.state.olderHistory.isEmpty, isTrue);
       expect(cubit.state.olderHistoryAvailable, isTrue);
+    });
+
+    testWidgets('a jump reaches its message when a page arrives', (
+      tester,
+    ) async {
+      open(_rows(600));
+      await show(tester);
+      await receiveInList(tester, [_history(400, 600, older: true)]);
+      bridge.answers = false;
+      cubit.loadOlderHistory();
+      jump.value = cubit.state.entries.firstWhere(
+        (entry) => _number(entry) == 405,
+      ) as UserChatEntry;
+      await tester.pump();
+      expect(controller.isAutoScrolling, isTrue);
+      bridge.answer(bridge.requests.single);
+      await frames(tester, 60);
+      await tester.pumpAndSettle();
+      expect(cubit.state.olderHistory.pages, isNotEmpty);
+      final target = find.text('row 405', findRichText: true);
+      expect(tester.getCenter(target).dy, closeTo(400, 60));
     });
 
     testWidgets('the text being read stays in place', (tester) async {
