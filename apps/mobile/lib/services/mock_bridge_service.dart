@@ -850,6 +850,9 @@ class MockBridgeService extends BridgeService {
   }
 
   @override
+  bool isSessionHistoryLoaded(String sessionId) => true;
+
+  @override
   void requestSessionHistory(String sessionId) {
     // No-op for mock — history is empty
   }

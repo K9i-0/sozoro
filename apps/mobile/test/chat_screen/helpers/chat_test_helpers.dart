@@ -74,6 +74,9 @@ class MockBridgeService extends BridgeService {
   }
 
   @override
+  bool isSessionHistoryLoaded(String sessionId) => true;
+
+  @override
   void send(ClientMessage message) {
     sentMessages.add(message);
   }

@@ -47,6 +47,7 @@ class SessionRuntimeState {
   SessionRuntimeState({required this.sessionId});
 
   final String sessionId;
+  bool _evicted = false;
   final List<ServerMessage> _messages = [];
   final List<int?> _messageSeqs = [];
   int historySeq = 0;
@@ -54,6 +55,14 @@ class SessionRuntimeState {
   final Set<int> _missingInputs = {};
   int _coveredThrough = 0;
   bool olderHistoryAvailable = false;
+
+  /// The newest messages from before the session was resumed. They come before
+  /// [messages].
+  PastHistoryMessage? pastHistory;
+  bool _pastHistoryConfirmed = false;
+
+  /// The Bridge has sent the history, which can be empty.
+  bool historyLoaded = false;
   String? projectPath;
   SessionInfo? sessionContext;
   SessionUsageMessage? sessionUsage;
@@ -63,7 +72,77 @@ class SessionRuntimeState {
 }
 
 class SessionRuntimeStore {
-  SessionRuntimeStore({this.maxMessagesPerSession = 200});
+  SessionRuntimeStore({
+    this.maxMessagesPerSession = 200,
+    this.maxCachedSessions = 50,
+    this.maxCacheBytes = 64 * 1024 * 1024,
+    this.maxSessionBytes = 8 * 1024 * 1024,
+  });
+
+  final int maxCachedSessions;
+  final int maxCacheBytes;
+  final int maxSessionBytes;
+  final _observed = <String>{};
+  // Insertion order is the last view (or first background admission).
+  // Updating an existing value does not promote background traffic.
+  final _inactive = <String, int>{};
+  int _bytes = 0;
+
+  void setObserved(String id, bool observed) {
+    if (observed) {
+      _observed.add(id);
+      _forget(id);
+    } else {
+      _observed.remove(id);
+      final state = _sessions[id];
+      if (state != null) _budget(state);
+    }
+  }
+
+  void _forget(String id) {
+    _bytes -= _inactive.remove(id) ?? 0;
+  }
+
+  void _evict(String id) {
+    clearHistory(id);
+    // Do not rebuild a partial timeline from subsequent live traffic.
+    _sessions[id]?._evicted = true;
+  }
+
+  void handleMemoryPressure() {
+    for (final id in _inactive.keys.toList()) {
+      _evict(id);
+    }
+  }
+
+  void _budget(SessionRuntimeState state) {
+    final id = state.sessionId;
+    if (_observed.contains(id) || state._evicted) return;
+    if (state._messages.isEmpty &&
+        state.pastHistory == null &&
+        !state.historyLoaded) {
+      _forget(id);
+      return;
+    }
+    var size = 256;
+    for (final message
+        in state.pastHistory?.messages ?? const <PastMessage>[]) {
+      size += _messageBytes(message);
+    }
+    for (final message in state._messages) {
+      size += _messageBytes(message);
+    }
+    if (size > maxSessionBytes || size > maxCacheBytes) {
+      _evict(id);
+      return;
+    }
+    _bytes += size - (_inactive[id] ?? 0);
+    _inactive[id] = size;
+    while (_inactive.isNotEmpty &&
+        (_inactive.length > maxCachedSessions || _bytes > maxCacheBytes)) {
+      _evict(_inactive.keys.first);
+    }
+  }
 
   final int maxMessagesPerSession;
   final Map<String, SessionRuntimeState> _sessions = {};
@@ -75,13 +154,24 @@ class SessionRuntimeStore {
   Iterable<String> get sessionIds => _sessions.keys;
 
   void clearHistory(String sessionId) {
+    _forget(sessionId);
     final state = _sessions[sessionId];
     if (state == null) return;
+    state._evicted = false;
     _clearMessages(state);
     state.historySeq = 0;
     state.cachedHistorySeq = 0;
     state.olderHistoryAvailable = false;
+    state.pastHistory = null;
+    state._pastHistoryConfirmed = false;
+    state.historyLoaded = false;
   }
+
+  PastHistoryMessage? pastHistory(String sessionId) =>
+      _sessions[sessionId]?.pastHistory;
+
+  bool isHistoryLoaded(String sessionId) =>
+      _sessions[sessionId]?.historyLoaded ?? false;
 
   SessionRuntimeSnapshot snapshot(String sessionId) {
     final state = _sessions[sessionId];
@@ -110,7 +200,9 @@ class SessionRuntimeStore {
 
   void expectUserInput(String sessionId, int seq) {
     final state = _stateFor(sessionId);
-    if (seq > state.cachedHistorySeq && !state._messageSeqs.contains(seq)) {
+    if (!state._evicted &&
+        seq > state.cachedHistorySeq &&
+        !state._messageSeqs.contains(seq)) {
       state._missingInputs.add(seq);
     }
   }
@@ -123,6 +215,29 @@ class SessionRuntimeStore {
   }) {
     final state = _stateFor(sessionId);
     _recordSessionMetadata(state, message);
+    if (state._evicted) {
+      if (!_observed.contains(sessionId) ||
+          (message is! PastHistoryMessage &&
+              message is! HistoryMessage &&
+              message is! HistorySnapshotMessage)) {
+        return;
+      }
+      state._evicted = false;
+    }
+    if (message is PastHistoryMessage) {
+      state.pastHistory = message.newest(maxMessagesPerSession);
+      state._pastHistoryConfirmed = true;
+      _budget(state);
+      return;
+    }
+    if (message is HistoryMessage ||
+        message is HistorySnapshotMessage ||
+        message is HistoryDeltaMessage) {
+      // The Bridge sends past_history first, unless there is none (anymore).
+      if (!state._pastHistoryConfirmed) state.pastHistory = null;
+      state._pastHistoryConfirmed = false;
+      state.historyLoaded = true;
+    }
     if (_shouldIgnore(message)) {
       _recordLatestSeq(state, historySeq);
       if (allowFilteredLiveGaps &&
@@ -245,10 +360,12 @@ class SessionRuntimeStore {
 
   void migrateSession(String fromSessionId, String toSessionId) {
     if (fromSessionId == toSessionId) return;
+    _forget(fromSessionId);
     final source = _sessions.remove(fromSessionId);
     if (source == null) return;
     final target = _stateFor(toSessionId);
     if (source._messages.isNotEmpty) {
+      target._evicted = false;
       target._messages
         ..clear()
         ..addAll(source._messages);
@@ -281,10 +398,13 @@ class SessionRuntimeStore {
   }
 
   void clearSession(String sessionId) {
+    _forget(sessionId);
     _sessions.remove(sessionId);
   }
 
   void clearAll() {
+    _inactive.clear();
+    _bytes = 0;
     _sessions.clear();
     _conversationUsage.clear();
   }
@@ -467,6 +587,7 @@ class SessionRuntimeStore {
       state._messageSeqs.removeRange(0, overflow);
       state.olderHistoryAvailable = true;
     }
+    _budget(state);
   }
 
   void _removeIfEmpty(SessionRuntimeState state) {
@@ -475,7 +596,77 @@ class SessionRuntimeStore {
         state.sessionContext == null &&
         state.explorerHistory.currentPath.isEmpty &&
         state.explorerHistory.recentPeekedFiles.isEmpty) {
+      _forget(state.sessionId);
       _sessions.remove(state.sessionId);
     }
   }
+}
+
+// Weak keys avoid retaining discarded messages. Count the major payloads once,
+// using UTF-16 lengths and allowances for objects, lists and map entries.
+final _sizes = Expando<int>();
+
+int _messageBytes(Object message) => _sizes[message] ??=
+    512 +
+    switch (message) {
+      PastMessage m =>
+        _contentBytes(m.content) +
+            _estimate(m.toolResultContent) +
+            _estimate(m.recap?.content) +
+            _estimate(m.compaction?.summary) +
+            _images(m.images),
+      AssistantServerMessage m =>
+        _contentBytes(m.message.content) + _images(m.images),
+      ToolResultMessage m => _estimate(m.content) + _images(m.images),
+      UserInputMessage m => _estimate(m.text) + _estimate(m.imageUrls),
+      PermissionRequestMessage m => _estimate(m.input),
+      ResultMessage m =>
+        _estimate(m.result) + _estimate(m.error) + _estimate(m.notification),
+      ErrorMessage m => _estimate(m.message),
+      ConversationQueueMessage m => m.items.fold<int>(
+        0,
+        (n, item) =>
+            n +
+            128 +
+            _estimate(item.text) +
+            _estimate(item.skills) +
+            _estimate(item.mentions),
+      ),
+      ContextCompactionMessage m => _estimate(m.summary),
+      ToolUseSummaryMessage m =>
+        _estimate(m.summary) + _estimate(m.precedingToolUseIds),
+      SessionRecapMessage m => _estimate(m.content),
+      _ => 0,
+    };
+
+int _images(List<ImageRef> images) => images.fold<int>(
+  0,
+  (n, i) =>
+      n + 128 + _estimate(i.url) + _estimate(i.thumbnailUrl) + _estimate(i.alt),
+);
+
+int _contentBytes(List<AssistantContent> items) => items.fold<int>(
+  0,
+  (n, item) =>
+      n +
+      128 +
+      switch (item) {
+        TextContent t => _estimate(t.text) + _estimate(t.asyncInput),
+        ThinkingContent t => _estimate(t.thinking),
+        ToolUseContent t => _estimate(t.input),
+      },
+);
+
+int _estimate(Object? value, [int depth = 0]) {
+  if (depth > 64) return 1 << 30;
+  return switch (value) {
+    String s => 32 + 2 * s.length,
+    List list => list.fold<int>(64, (n, v) => n + 8 + _estimate(v, depth + 1)),
+    Map map => map.entries.fold<int>(
+      64,
+      (n, e) =>
+          n + 48 + _estimate(e.key, depth + 1) + _estimate(e.value, depth + 1),
+    ),
+    _ => 8,
+  };
 }

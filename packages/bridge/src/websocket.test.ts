@@ -8833,6 +8833,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     expect(sends).toEqual([
       {
         type: "error",
+        sessionId,
         message:
           "Failed to read Codex thread history: rpc unavailable",
       },

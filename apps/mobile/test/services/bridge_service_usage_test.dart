@@ -613,6 +613,21 @@ void main() {
           'sinceSeq': 1,
         });
 
+        bridge.retainSessionHistory('s1');
+        bridge.retainSessionHistory('s1');
+        bridge.releaseSessionHistory('s1');
+        bridge.handleMemoryPressure();
+        expect(bridge.cachedSessionMessages('s1'), isNotEmpty);
+        bridge.releaseSessionHistory('s1');
+        bridge.handleMemoryPressure();
+        bridge.retainSessionHistory('s1');
+        bridge.requestSessionHistory('s1');
+        expect(jsonDecode(outgoing.last.toJson()), {
+          'type': 'get_history',
+          'sessionId': 's1',
+        });
+        bridge.releaseSessionHistory('s1');
+
         bridge.disconnect();
         await socket.close();
         await server.close(force: true);

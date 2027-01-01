@@ -296,6 +296,9 @@ class ReplayBridgeService extends BridgeService {
   void requestSessionList() {}
 
   @override
+  bool isSessionHistoryLoaded(String sessionId) => true;
+
+  @override
   void requestSessionHistory(String sessionId) {
     // Trigger initial playback when the session screen requests history.
     if (!_isPlaying) {

@@ -6,6 +6,7 @@ import 'package:ccpocket/features/chat_session/state/chat_session_cubit.dart';
 import 'package:ccpocket/features/chat_session/state/chat_session_state.dart';
 import 'package:ccpocket/features/chat_session/state/older_history.dart';
 import 'package:ccpocket/features/chat_session/state/streaming_state_cubit.dart';
+import 'package:ccpocket/features/chat_session/widgets/chat_history_loading.dart';
 import 'package:ccpocket/features/chat_session/widgets/chat_message_list.dart';
 import 'package:ccpocket/features/chat_session/widgets/older_history_row.dart';
 import 'package:ccpocket/features/claude_session/widgets/rewind_message_list_sheet.dart';
@@ -16,6 +17,7 @@ import 'package:ccpocket/models/chat_display_filter.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/providers/bridge_cubits.dart';
 import 'package:ccpocket/services/bridge_service.dart';
+import 'package:ccpocket/services/session_runtime_store.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:ccpocket/widgets/app_spinner.dart';
 import 'package:ccpocket/widgets/indexed_scroll_controller.dart';
@@ -31,6 +33,7 @@ class _Bridge extends BridgeService {
   List<PastMessage> transcript;
   final requests = <Map<String, dynamic>>[];
   final _messages = StreamController<ServerMessage>.broadcast();
+  final _store = SessionRuntimeStore();
   bool answers = true;
   Map<String, dynamic>? edit;
 
@@ -45,7 +48,23 @@ class _Bridge extends BridgeService {
   Stream<ServerMessage> messagesForSession(String sessionId) =>
       _messages.stream;
 
-  void emit(ServerMessage message) => _messages.add(message);
+  void emit(ServerMessage message) {
+    _store.applyServerMessage('s1', message);
+    _messages.add(message);
+  }
+
+  @override
+  List<ServerMessage> cachedSessionMessages(String sessionId) =>
+      _store.messages(sessionId);
+  @override
+  bool cachedSessionOlderHistoryAvailable(String sessionId) =>
+      _store.snapshot(sessionId).olderHistoryAvailable;
+  @override
+  PastHistoryMessage? cachedSessionPastHistory(String sessionId) =>
+      _store.pastHistory(sessionId);
+  @override
+  bool isSessionHistoryLoaded(String sessionId) =>
+      _store.isHistoryLoaded(sessionId);
 
   @override
   void send(ClientMessage message) {
@@ -140,11 +159,7 @@ void main() {
   late StreamingStateCubit streaming;
   late ChatSessionCubit cubit;
 
-  void open(
-    List<PastMessage> transcript, {
-    Provider provider = Provider.claude,
-  }) {
-    bridge = _Bridge(transcript);
+  void enter(Provider provider) {
     streaming = StreamingStateCubit();
     cubit = ChatSessionCubit(
       sessionId: 's1',
@@ -152,11 +167,26 @@ void main() {
       bridge: bridge,
       streamingCubit: streaming,
     );
+  }
+
+  void open(
+    List<PastMessage> transcript, {
+    Provider provider = Provider.claude,
+  }) {
+    bridge = _Bridge(transcript);
+    enter(provider);
     addTearDown(() async {
       await cubit.close();
       await streaming.close();
       bridge.dispose();
     });
+  }
+
+  /// Leaves the chat and comes back to it.
+  Future<void> reenter() async {
+    await cubit.close();
+    await streaming.close();
+    enter(Provider.claude);
   }
 
   Future<void> receive(List<ServerMessage> messages) async {
@@ -493,6 +523,92 @@ void main() {
       open(_rows(1000));
       bridge.supportsSessionTranscript = false;
       await receive([_past(_rows(1000)), _history(1000, 1001)]);
+      expect(latest(), _range(0, 1001));
+    });
+  });
+
+  group('coming back to a chat', () {
+    test('shows a restored conversation before the Bridge answers', () async {
+      open(_rows(1003));
+      final answer = [_past(_rows(1000)), _history(1000, 1003)];
+      await receive(answer);
+      await reenter();
+      expect(latest(), _range(800, 1003));
+      expect(cubit.state.olderHistoryAvailable, isTrue);
+      await receive(answer);
+      expect(latest(), _range(800, 1003));
+      await loadOlder();
+      expect(older(), _range(600, 800));
+    });
+
+    test('shows it also without messages since the restart', () async {
+      open(_rows(100));
+      final answer = [_past(_rows(100)), _history(100, 100)];
+      await receive(answer);
+      await reenter();
+      expect(latest(), _range(0, 100));
+      expect(cubit.state.olderHistoryAvailable, isFalse);
+      await receive(answer);
+      expect(latest(), _range(0, 100));
+      expect(cubit.state.olderHistoryAvailable, isFalse);
+    });
+
+    test('takes over what happened in the meantime', () async {
+      open(_rows(1010));
+      await receive([_past(_rows(1000)), _history(1000, 1003)]);
+      await reenter();
+      await receive([_past(_rows(1000)), _history(1000, 1010)]);
+      expect(latest(), _range(800, 1010));
+    });
+
+    test('removes what another device has rewound', () async {
+      open(_rows(1000));
+      await receive([_past(_rows(1000)), _history(1000, 1001)]);
+      await reenter();
+      await receive([_past(_rows(900)), _history(900, 901)]);
+      // The merge of live messages keeps the last one, as on a reconnect.
+      expect(latest(), [..._range(700, 901), 1000]);
+
+      await reenter();
+      expect(latest(), _range(700, 901));
+      await receive([_history(900, 901)]);
+      expect(latest(), [900]);
+      expect(cubit.state.olderHistoryAvailable, isFalse);
+      await reenter();
+      expect(latest(), [900]);
+    });
+
+    test('has no hole when messages were dropped in the meantime', () async {
+      open(_rows(700));
+      await receive([_past(_rows(300)), _history(300, 303)]);
+      await reenter();
+      await receive([_past(_rows(300)), _history(600, 700, older: true)]);
+      expect(latest(), _range(600, 700));
+      await loadOlder();
+      expect(older(), _range(400, 600));
+    });
+
+    test('has no hole when the live messages were trimmed', () async {
+      open(_rows(600));
+      await receive([_past(_rows(300)), _history(300, 600)]);
+      await reenter();
+      expect(latest(), _range(400, 600));
+      expect(cubit.state.olderHistoryAvailable, isTrue);
+      await receive([_past(_rows(300)), _history(300, 600)]);
+      final start = latest().first!;
+      expect(latest(), _range(start, 600));
+      await loadOlder();
+      expect(older(), _range(start - 200, start));
+    });
+
+    test('gets the whole conversation from an older Bridge', () async {
+      open(_rows(1001));
+      bridge.supportsSessionTranscript = false;
+      final answer = [_past(_rows(1000)), _history(1000, 1001)];
+      await receive(answer);
+      await reenter();
+      expect(latest(), _range(800, 1001));
+      await receive(answer);
       expect(latest(), _range(0, 1001));
     });
   });
@@ -948,6 +1064,39 @@ void main() {
       messages.forEach(bridge.emit);
       await frames(tester);
     }
+
+    testWidgets('a long first load shows that it is loading', (tester) async {
+      final loader = find.descendant(
+        of: find.byType(ChatHistoryLoading),
+        matching: find.byType(AppSpinner),
+      );
+      open(_rows(50));
+      await show(tester);
+      await receiveInList(tester, [const SystemMessage(subtype: 'init')]);
+      expect(loader, findsOneWidget);
+      expect(find.text('Loading...'), findsOneWidget);
+      await receiveInList(tester, [_past(_rows(50)), _history(50, 50)]);
+      expect(loader, findsNothing);
+      expectNoHole(tester);
+
+      await tester.runAsync(reenter);
+      await show(tester);
+      expectNoHole(tester);
+      await frames(tester);
+      expect(loader, findsNothing);
+    });
+
+    testWidgets('a short load and an empty chat show no loader', (
+      tester,
+    ) async {
+      open(const []);
+      await show(tester);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(AppSpinner), findsNothing);
+      bridge.emit(_history(0, 0));
+      await frames(tester);
+      expect(find.byType(AppSpinner), findsNothing);
+    });
 
     testWidgets('scrolls to the start of the conversation and back', (
       tester,

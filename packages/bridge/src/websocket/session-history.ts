@@ -657,6 +657,7 @@ export async function sendCodexCanonicalHistorySnapshot(
   } catch (err) {
     server.send(ws, {
       type: "error",
+      sessionId,
       message: `Failed to read Codex thread history: ${
         err instanceof Error ? err.message : String(err)
       }`,
@@ -695,6 +696,7 @@ export async function sendCodexCanonicalLegacyHistory(
   } catch (err) {
     server.send(ws, {
       type: "error",
+      sessionId,
       message: `Failed to read Codex thread history: ${
         err instanceof Error ? err.message : String(err)
       }`,

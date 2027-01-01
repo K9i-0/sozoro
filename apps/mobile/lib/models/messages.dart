@@ -4196,6 +4196,15 @@ class PastHistoryMessage implements ServerMessage {
     required this.messages,
     this.olderHistoryAvailable = false,
   });
+
+  /// Only the last [count] messages.
+  PastHistoryMessage newest(int count) => messages.length <= count
+      ? this
+      : PastHistoryMessage(
+          claudeSessionId: claudeSessionId,
+          messages: messages.sublist(messages.length - count),
+          olderHistoryAvailable: true,
+        );
 }
 
 class GalleryListMessage implements ServerMessage {

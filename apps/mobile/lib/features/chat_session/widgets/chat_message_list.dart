@@ -49,6 +49,7 @@ import '../state/streaming_state_cubit.dart';
 import 'maintain_reading_position_physics.dart';
 import 'floating_composer_layout.dart';
 import 'message_navigation.dart';
+import 'chat_history_loading.dart';
 import 'older_history_row.dart';
 import '../../../widgets/chat_chrome_visibility.dart';
 
@@ -1599,7 +1600,20 @@ class _ChatMessageListState extends State<ChatMessageList> {
         ),
       ),
     );
-    return BotSenderNames(names: derivedData.botSenderNames, child: list);
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        BotSenderNames(names: derivedData.botSenderNames, child: list),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: bottomInset),
+              child: const ChatHistoryLoading(),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   _ChatListDerivedData _deriveData(

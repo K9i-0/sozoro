@@ -411,6 +411,10 @@ class _CcpocketAppState extends State<CcpocketApp> with WidgetsBindingObserver {
   bool _backgroundSuspended = false;
   bool _backgroundMediaListenerAttached = false;
 
+  @override
+  void didHaveMemoryPressure() =>
+      context.read<BridgeService>().handleMemoryPressure();
+
   static const _defaultBackgroundGracePeriod = Duration(seconds: 15);
   static const _activeSessionNoFcmGracePeriod = Duration(seconds: 45);
 

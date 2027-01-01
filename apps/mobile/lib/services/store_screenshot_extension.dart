@@ -1398,6 +1398,9 @@ class _AdaptiveWorkspaceBridge extends MockBridgeService {
       Stream.value(recentSessions);
 
   @override
+  bool isSessionHistoryLoaded(String sessionId) => true;
+
+  @override
   void requestSessionHistory(String sessionId) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       loadHistory(storeChatMarkdownInput);
