@@ -73,8 +73,8 @@ class _SessionPrimaryTargetCodeBlock extends StatelessWidget {
           color: cs.onSurface,
           height: 1.4,
         ),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
+        // Approval applies to the full command, including every trailing line.
+        softWrap: true,
       ),
     );
   }

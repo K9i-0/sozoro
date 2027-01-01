@@ -31,7 +31,7 @@ void main() {
           toolUseId: 'tu-narrow',
           toolName: 'Bash',
           input: {
-            'command': 'flutter test apps/mobile/test/approval_bar_test.dart',
+            'command': 'flutter test apps/mobile/test/approval_bar_test.dart\necho second\necho third',
             'availableDecisions': ['accept', 'acceptForSession', 'decline'],
           },
         );
@@ -69,8 +69,12 @@ void main() {
         );
 
         final targetText = tester.widget<Text>(
-          find.text('flutter test apps/mobile/test/approval_bar_test.dart'),
+          find.text(
+            'flutter test apps/mobile/test/approval_bar_test.dart\necho second\necho third',
+          ),
         );
+        expect(targetText.maxLines, isNull);
+        expect(targetText.overflow, isNot(TextOverflow.ellipsis));
         expect(targetText.style?.fontFamily, 'JetBrainsMono');
         expect(targetText.style?.fontFamilyFallback, contains('monospace'));
       },
