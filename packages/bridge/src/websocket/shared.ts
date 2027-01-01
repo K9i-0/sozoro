@@ -188,6 +188,9 @@ export const BRIDGE_PROTOCOL_CAPABILITIES = [
   "session_usage_v1",
   // `record_completion_use` counts a chosen completion in the shared state.
   "completion_usage_v1",
+  // `get_claude_project_trust` / `trust_claude_project`
+  // (docs/claude-project-trust.md).
+  "claude_project_trust_v1",
 ];
 /**
  * `list_recent_sessions.excludeHiddenProjects` leaves out the projects in the

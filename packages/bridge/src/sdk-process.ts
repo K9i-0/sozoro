@@ -1217,6 +1217,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
   private pendingPermissions = new Map<string, PendingPermission>();
   private _permissionMode: PermissionMode | undefined;
   private _startLimits: StartLimits = {};
+  private launchOptions: StartOptions = {};
   private permissionModeGeneration = 0;
   private permissionModeUpdates: Promise<void> = Promise.resolve();
   get permissionMode(): PermissionMode | undefined { return this._permissionMode; }
@@ -1432,6 +1433,7 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
     }
 
     this._projectPath = projectPath;
+    this.launchOptions = options ?? {};
     this._startLimits = {
       ...(options?.fallbackModel ? { fallbackModel: options.fallbackModel } : {}),
       ...(options?.maxTurns != null ? { maxTurns: options.maxTurns } : {}),
@@ -1664,6 +1666,52 @@ export class SdkProcess extends EventEmitter<SdkProcessEvents> {
 
     // Proactively fetch supported commands via SDK API (non-blocking)
     this.fetchSupportedCommands();
+  }
+
+  /** The directories whose trust decides which settings this session loads. */
+  get settingsDirectories(): { cwd: string; additional: string[] } | undefined {
+    return this._projectPath
+      ? { cwd: this._projectPath, additional: this.launchOptions.additionalDirectories ?? [] }
+      : undefined;
+  }
+
+  /** Whether reloadProjectSettings() would lose no work. */
+  get canReloadProjectSettings(): boolean {
+    return (
+      this.queryInstance !== null &&
+      !this.isTurnActive &&
+      !this.hasInputQueue &&
+      this._backgroundTasks.length === 0 &&
+      // Claude Code could not resume a conversation it did not save.
+      (this._sessionId === null || this.launchOptions.persistSession !== false)
+    );
+  }
+
+  /**
+   * Start Claude Code again in the same conversation, so that it reads the
+   * project settings its directory is trusted for by now.
+   */
+  reloadProjectSettings(): void {
+    if (!this._projectPath || !this.canReloadProjectSettings) {
+      throw new Error("The session is busy");
+    }
+    const { model, effort, fastMode, ultracode, initialInput: _, ...launched } =
+      this.launchOptions;
+    const options: StartOptions = {
+      ...launched,
+      ...this._settings,
+      permissionMode: this._permissionMode,
+    };
+    if (this._sessionId) {
+      // The conversation exists now; how it was first reached is done.
+      options.sessionId = this._sessionId;
+      delete options.newSessionId;
+      delete options.continueMode;
+      delete options.forkSession;
+      delete options.resumeSessionAt;
+    }
+    this.projectTrustNoticeSent = false;
+    this.start(this._projectPath, options);
   }
 
   /** Tell the user once that the project's own configuration was left out. */

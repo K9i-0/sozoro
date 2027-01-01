@@ -11,6 +11,7 @@ import type {
   AntigravityPermissionList,
   AntigravityPermissionLists,
 } from "./antigravity-permissions.js";
+import type { ClaudeProjectReview } from "./claude-project-trust.js";
 import type { AssistantImageRef } from "./markdown-images.js";
 import { commandSchema, type BotRequest, type BotResponse } from "./bots/protocol.js";
 import type { CodexRecoveryState } from "./codex-recovery.js";
@@ -300,6 +301,18 @@ export interface MediaAttachmentSummary {
 export interface SubagentRef {
   agentId?: string;
   toolUseId?: string;
+}
+
+/** The session, running or about to start, whose directories are judged. */
+interface ClaudeTrustTarget {
+  projectPath: string;
+  /** A running session; the other fields are not read then. */
+  sessionId?: string;
+  /** The conversation to resume, which can have a worktree and a project. */
+  claudeSessionId?: string;
+  projectId?: string;
+  worktreePath?: string;
+  additionalDirectories?: string[];
 }
 
 export type ClientMessage =
@@ -815,6 +828,13 @@ export type ClientMessage =
   | { type: "bootstrap_project"; parentPath: string; name: string; initializeGit: boolean; sourcePath?: string; requestId: string }
   | { type: "trust_project"; projectPath: string; requestId: string; sessionId?: string }
   | { type: "initialize_git"; projectPath: string; requestId: string }
+  | ({ type: "get_claude_project_trust"; requestId: string } & ClaudeTrustTarget)
+  | ({
+      type: "trust_claude_project";
+      requestId: string;
+      /** From the `claude_project_trust` the user confirmed. */
+      fingerprint: string;
+    } & ClaudeTrustTarget)
   | { type: "list_projects"; requestId?: string }
   | {
       type: "create_project";
@@ -1460,6 +1480,16 @@ export type ServerMessage =
       messages: unknown[];
       /** Only the newest rows were sent, see `historyWindow`. */
       olderHistoryAvailable?: boolean;
+    }
+  | {
+      /** Answers `get_claude_project_trust` and `trust_claude_project`. */
+      type: "claude_project_trust";
+      requestId: string;
+      /** Absent with `error`. */
+      review?: ClaudeProjectReview;
+      /** The running session was restarted with the project settings. */
+      reloaded?: boolean;
+      error?: string;
     }
   | {
       type: "project_setup_result";
@@ -3329,6 +3359,23 @@ export function parseClientMessage(data: string): ClientMessage | null {
         if (msg.sessionId !== undefined && !isNonEmptyString(msg.sessionId)) return null;
       case "initialize_git":
         if (!isNonEmptyString(msg.projectPath) || !isNonEmptyString(msg.requestId)) return null;
+        break;
+      case "trust_claude_project":
+        if (!isNonEmptyString(msg.fingerprint)) return null;
+      // falls through
+      case "get_claude_project_trust":
+        if (
+          !isNonEmptyString(msg.requestId) ||
+          !isNonEmptyString(msg.projectPath) ||
+          !isOptionalNonEmptyString(msg.sessionId) ||
+          !isOptionalNonEmptyString(msg.claudeSessionId) ||
+          !isOptionalNonEmptyString(msg.projectId) ||
+          !isOptionalNonEmptyString(msg.worktreePath) ||
+          (msg.additionalDirectories !== undefined &&
+            (!Array.isArray(msg.additionalDirectories) ||
+              !msg.additionalDirectories.every(isNonEmptyString)))
+        )
+          return null;
         break;
       case "create_project":
         if (!isOptionalNonEmptyString(msg.name) || msg.name === undefined)

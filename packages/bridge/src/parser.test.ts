@@ -3250,6 +3250,33 @@ describe("parseClientMessage field contracts", () => {
     );
   });
 
+  it("checks the directories and the fingerprint of Claude project trust", () => {
+    const parse = (message: object) => parseClientMessage(JSON.stringify(message));
+    const get = { type: "get_claude_project_trust", projectPath: "/p", requestId: "r1" };
+    const trust = { ...get, type: "trust_claude_project", fingerprint: "f" };
+    const target = {
+      sessionId: "s",
+      claudeSessionId: "c",
+      projectId: "id",
+      worktreePath: "/w",
+      additionalDirectories: ["/q"],
+    };
+    for (const message of [get, trust, { ...get, ...target }, { ...trust, ...target }]) {
+      expect(parse(message)).toEqual(message);
+    }
+    for (const message of [
+      { ...trust, fingerprint: undefined },
+      { ...trust, fingerprint: "" },
+      { ...get, projectPath: "" },
+      { ...get, requestId: undefined },
+      { ...get, additionalDirectories: [""] },
+      { ...get, additionalDirectories: "/q" },
+      ...Object.keys(target).slice(0, 4).map((key) => ({ ...get, [key]: 1 })),
+    ]) {
+      expect(parse(message)).toBeNull();
+    }
+  });
+
   it("trust_project and initialize_git need a project path and a request id", () => {
     expectContract(
       { type: "trust_project", projectPath: "/p", requestId: "r1" },

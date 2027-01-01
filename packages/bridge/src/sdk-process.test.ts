@@ -4426,6 +4426,67 @@ describe("Claude project settings trust", () => {
     proc.stop();
   });
 
+  it("reloads a session with the project settings once they are trusted", () => {
+    openQuery();
+    const proc = new SdkProcess();
+    proc.start(project, {
+      newSessionId: "fresh",
+      model: "opus",
+      maxTurns: 4,
+      permissionMode: "acceptEdits",
+      systemPromptAppend: "policy",
+      additionalDirectories: [join(root, "project")],
+    });
+    expect(lastOptions().settingSources).toEqual(["user"]);
+    expect(proc.settingsDirectories).toEqual({ cwd: project, additional: [project] });
+
+    trustClaudeProject(project);
+    openQuery();
+    proc.reloadProjectSettings();
+
+    expect(lastOptions()).toMatchObject({
+      settingSources: ["user", "project", "local"],
+      sessionId: "fresh",
+      model: "opus",
+      maxTurns: 4,
+      permissionMode: "acceptEdits",
+      systemPrompt: { append: "policy" },
+      additionalDirectories: [project],
+    });
+    proc.stop();
+  });
+
+  it("reloads a started conversation by resuming it", () => {
+    openQuery();
+    const proc = new SdkProcess();
+    proc.start(project, { sessionId: "source", forkSession: true, resumeSessionAt: "turn" });
+    (proc as unknown as { _sessionId: string })._sessionId = "forked";
+
+    openQuery();
+    proc.reloadProjectSettings();
+
+    expect(lastOptions()).toMatchObject({ resume: "forked" });
+    expect(lastOptions()).not.toHaveProperty("forkSession");
+    expect(lastOptions()).not.toHaveProperty("resumeSessionAt");
+    proc.stop();
+  });
+
+  it("does not reload a session that is at work or cannot be resumed", () => {
+    openQuery();
+    const proc = new SdkProcess();
+    const internal = proc as unknown as { _status: string; _sessionId: string | null };
+    proc.start(project, { persistSession: false });
+    expect(proc.canReloadProjectSettings).toBe(true);
+    internal._sessionId = "unsaved";
+    expect(proc.canReloadProjectSettings).toBe(false);
+    internal._sessionId = null;
+    internal._status = "waiting_approval";
+    expect(() => proc.reloadProjectSettings()).toThrow("busy");
+    expect(mockSdkQuery).toHaveBeenCalledTimes(1);
+    proc.stop();
+    expect(proc.canReloadProjectSettings).toBe(false);
+  });
+
   it("stays quiet in an untrusted project that has no Claude configuration", async () => {
     const plain = join(root, "plain");
     mkdirSync(plain);

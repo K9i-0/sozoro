@@ -131,6 +131,12 @@ export type AppSent =
       sometimes: "requestId" | "sessionId";
     }
   | {
+      type: "get_claude_project_trust";
+      from: "ClientMessage.getClaudeProjectTrust";
+      always: "projectPath" | "requestId" | "type";
+      sometimes: "additionalDirectories" | "claudeSessionId" | "projectId" | "sessionId" | "worktreePath";
+    }
+  | {
       type: "get_debug_bundle";
       from: "ClientMessage.getDebugBundle";
       always: "sessionId" | "type";
@@ -791,6 +797,12 @@ export type AppSent =
       sometimes: never;
     }
   | {
+      type: "trust_claude_project";
+      from: "ClientMessage.trustClaudeProject";
+      always: "fingerprint" | "projectPath" | "requestId" | "type";
+      sometimes: "additionalDirectories" | "claudeSessionId" | "projectId" | "sessionId" | "worktreePath";
+    }
+  | {
       type: "trust_project";
       from: "ClientMessage.trustProject";
       always: "projectPath" | "requestId" | "type";
@@ -873,6 +885,11 @@ export type AppRead =
       type: "branch_update";
       required: never;
       optional: "branch" | "sessionId";
+    }
+  | {
+      type: "claude_project_trust";
+      required: "requestId";
+      optional: "error" | "reloaded" | "review";
     }
   | {
       type: "codex_recovery_state";

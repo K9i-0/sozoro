@@ -14,24 +14,29 @@
  * Every place where the Bridge starts Claude Code in a project directory asks
  * this module which setting sources to pass. A directory is trusted when
  *
- * - the user approved it on the Bridge machine with
- *   `sozoro-bridge trust-claude-project <directory>`, or
+ * - the user approved it in the app or with
+ *   `sozoro-bridge trust-claude-project <directory>`, and what it can run
+ *   (hooks, MCP servers, other settings) is what was approved, or
  * - the user accepted Claude Code's own trust dialog for exactly that
  *   directory (`projects["<path>"].hasTrustDialogAccepted` in `~/.claude.json`,
- *   the record Claude Code documents and checks itself), or
+ *   the record Claude Code documents and checks itself), and it can run
+ *   nothing that it could not when the Bridge first saw that, or
  * - it is a worktree under `<project>-worktrees/` that git lists for a
- *   directory trusted in one of those two ways.
+ *   directory trusted in one of those two ways, and it can run nothing that
+ *   the project cannot.
  *
- * The Bridge's own record lives in `~/.ccpocket`, outside every project, and
- * the running Bridge only reads it: it has no client message, session tool
- * or bot operation that records an approval. See
- * `docs/claude-project-trust.md`.
+ * The Bridge's own record lives in `~/.ccpocket`, outside every project. The
+ * running Bridge adds approvals for one client message only, which has to name
+ * the content the user was shown; besides, it notes what a directory trusted
+ * in Claude Code has. No session tool or bot operation records an approval. See `docs/claude-project-trust.md`.
  */
 
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -40,6 +45,11 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { BRIDGE_STABLE_PACKAGE_SPEC } from "./distribution.js";
+import {
+  type ClaudeConfigFile,
+  isUserClaudeDirectory,
+  readClaudeProjectConfig,
+} from "./claude-project-config.js";
 import { readBrandEnv } from "./env.js";
 import { listWorktrees } from "./worktree.js";
 import { printableHook } from "./worktree-hook-trust.js";
@@ -77,16 +87,41 @@ const PROJECT_CONFIG_NAMES = [
 
 const WORKTREES_SUFFIX = "-worktrees";
 
-/** Real path of an approved directory, and when it was approved. */
-type TrustRecord = Map<string, string>;
+interface TrustEntry {
+  trustedAt: string;
+  /** Hashes of the configuration files that were approved, oldest first. */
+  approved: string[];
+  /**
+   * Taken over from Claude Code's own trust record, with what the directory
+   * had at that time. Counts only while Claude Code still trusts it.
+   */
+  claudeCode?: true;
+}
+
+/** By the real path of the approved directory. */
+type TrustRecord = Map<string, TrustEntry>;
+
+/** Branches of a project can differ; keep the approvals of the recent ones. */
+const MAX_APPROVED_HASHES = 200;
+
+/**
+ * - `unconfirmed`: nobody has decided about the directory yet.
+ * - `changed`: its project is trusted, but it can run something new.
+ */
+export type ClaudeTrustState = "trusted" | "unconfirmed" | "changed";
 
 export interface ClaudeProjectSettings {
   /** The value for the Agent SDK's `settingSources` and `--setting-sources`. */
   settingSources: ClaudeSettingSource[];
   trusted: boolean;
+  /** `changed` when every directory was trusted at some point. */
+  state: ClaudeTrustState;
   /** The session directories that are not trusted. */
   untrusted: string[];
-  /** What to approve so that they are: for a worktree, its project. */
+  /**
+   * What to name to `trust-claude-project` so that they are: for a worktree
+   * its project, unless the worktree has something the project does not have.
+   */
   toTrust: string[];
   /** Project configuration that is left out, per session directory. */
   skipped: Array<{ directory: string; found: string[] }>;
@@ -127,8 +162,17 @@ function readTrustRecord(file: string, forWrite = false): TrustRecord {
     }
     const record: TrustRecord = new Map();
     for (const [path, entry] of Object.entries(data.projects)) {
-      const trustedAt = (entry as { trustedAt?: unknown } | null)?.trustedAt;
-      record.set(path, typeof trustedAt === "string" ? trustedAt : "");
+      const { trustedAt, approved, claudeCode } = (entry ?? {}) as Record<
+        string,
+        unknown
+      >;
+      record.set(path, {
+        trustedAt: typeof trustedAt === "string" ? trustedAt : "",
+        approved: Array.isArray(approved)
+          ? approved.filter((hash) => typeof hash === "string")
+          : [],
+        ...(claudeCode === true ? { claudeCode } : {}),
+      });
     }
     return record;
   } catch (err) {
@@ -142,9 +186,7 @@ function readTrustRecord(file: string, forWrite = false): TrustRecord {
 
 function writeTrustRecord(file: string, record: TrustRecord): void {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const projects = Object.fromEntries(
-    [...record].map(([path, trustedAt]) => [path, { trustedAt }]),
-  );
+  const projects = Object.fromEntries(record);
   const temporary = `${file}.${process.pid}.tmp`;
   writeFileSync(
     temporary,
@@ -164,19 +206,86 @@ function realDirectory(directory: string): string | undefined {
   }
 }
 
-/** Directories approved with `sozoro-bridge trust-claude-project`. */
+/** Directories approved in the app or with `trust-claude-project`. */
 export function listTrustedClaudeProjects(
   file = claudeProjectTrustFile(),
 ): Array<{ directory: string; trustedAt: string }> {
   return [...readTrustRecord(file)]
-    .map(([directory, trustedAt]) => ({ directory, trustedAt }))
+    .map(([directory, { trustedAt }]) => ({ directory, trustedAt }))
     .sort((a, b) => a.directory.localeCompare(b.directory));
 }
 
+/** A decision of Claude Code counts only while it stands there. */
+function activeEntry(real: string, record: TrustRecord): TrustEntry | undefined {
+  const entry = record.get(real);
+  return entry?.claudeCode && !isTrustedInClaudeCode(real) ? undefined : entry;
+}
+
 /**
- * Record a directory as trusted and return its real path. Only the
- * `trust-claude-project` subcommand calls this; nothing in the running
- * Bridge does.
+ * The record, completed with the directories the user trusted in Claude Code
+ * and the Bridge has not seen yet. They are trusted with what they have now;
+ * what is added later is asked for like in any other project.
+ */
+function readTrustRecordFor(
+  reals: readonly (string | undefined)[],
+  file: string,
+): TrustRecord {
+  const record = readTrustRecord(file);
+  const added = [
+    ...new Set(
+      reals.flatMap((real) =>
+        real === undefined ? [] : [real, mainCheckoutByLocation(real)],
+      ),
+    ),
+  ].filter(
+    (real): real is string =>
+      real !== undefined && !activeEntry(real, record) && isTrustedInClaudeCode(real),
+  );
+  if (added.length === 0) return record;
+  try {
+    const stored = readTrustRecord(file, true);
+    for (const real of added) {
+      stored.set(real, {
+        trustedAt: new Date().toISOString(),
+        approved: readClaudeProjectConfig(real, mainCheckoutByLocation(real)).flatMap(
+          ({ hash }) => (hash === undefined ? [] : [hash]),
+        ),
+        claudeCode: true,
+      });
+    }
+    writeTrustRecord(file, stored);
+    return stored;
+  } catch (err) {
+    // Without a baseline a later change would go unnoticed.
+    console.warn(
+      `[claude-trust] Cannot record what Claude Code trusts in ${file}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return record;
+  }
+}
+
+function approve(
+  record: TrustRecord,
+  real: string,
+  config: readonly ClaudeConfigFile[],
+): void {
+  const hashes = config.map(({ path, hash }) => {
+    if (hash === undefined) throw new Error(`${path} cannot be reviewed`);
+    return hash;
+  });
+  const entry = activeEntry(real, record);
+  const earlier = (entry?.approved ?? []).filter((hash) => !hashes.includes(hash));
+  record.set(real, {
+    ...(entry?.claudeCode ? { claudeCode: true } : {}),
+    trustedAt: new Date().toISOString(),
+    approved: [...new Set([...earlier, ...hashes])].slice(-MAX_APPROVED_HASHES),
+  });
+}
+
+/**
+ * Record a directory with its present configuration as trusted and return its
+ * real path. For the `trust-claude-project` subcommand, where the person at
+ * the Bridge machine names the directory.
  */
 export function trustClaudeProject(
   directory: string,
@@ -185,7 +294,7 @@ export function trustClaudeProject(
   const real = realDirectory(directory);
   if (!real) throw new Error(`${directory} does not exist`);
   const record = readTrustRecord(file, true);
-  record.set(real, new Date().toISOString());
+  approve(record, real, readClaudeProjectConfig(real, mainCheckoutByLocation(real)));
   writeTrustRecord(file, record);
   return real;
 }
@@ -243,10 +352,6 @@ function isTrustedInClaudeCode(real: string): boolean {
   }
 }
 
-function isRecordedAsTrusted(real: string, record: TrustRecord): boolean {
-  return record.has(real) || isTrustedInClaudeCode(real);
-}
-
 /**
  * The checkout a Bridge worktree belongs to, from its location alone:
  * `<parent>/<name>-worktrees/<branch>` belongs to `<parent>/<name>`. Nothing
@@ -263,16 +368,78 @@ function mainCheckoutByLocation(real: string): string | undefined {
   );
 }
 
-function isWorktreeOfTrustedProject(
-  real: string,
-  record: TrustRecord,
-): boolean {
-  const main = mainCheckoutByLocation(real);
-  if (!main || !isRecordedAsTrusted(main, record)) return false;
-  // git runs in the trusted checkout, never in the directory being judged.
+/** git runs in the main checkout, never in the directory being judged. */
+function isListedWorktree(main: string, real: string): boolean {
   return listWorktrees(main).some(
     (worktree) => realDirectory(worktree.worktreePath) === real,
   );
+}
+
+/**
+ * The project of a worktree, for what the user is shown before trusting it.
+ * Reads the main checkout's own list of worktrees as files, because git must
+ * not run there yet. Another repository in the worktrees folder has none.
+ */
+function projectOfWorktree(real: string): string | undefined {
+  const main = mainCheckoutByLocation(real);
+  if (main === undefined) return undefined;
+  const list = join(main, ".git", "worktrees");
+  try {
+    return readdirSync(list).some((name) => {
+      try {
+        const gitdir = readFileSync(join(list, name, "gitdir"), "utf-8").trim();
+        return realDirectory(dirname(resolve(list, name, gitdir))) === real;
+      } catch {
+        return false;
+      }
+    })
+      ? main
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Hashes approved for a directory and for its main checkout, if it has one. */
+function approvedHashes(
+  real: string,
+  main: string | undefined,
+  record: TrustRecord,
+): Set<string | undefined> {
+  return new Set([
+    ...(activeEntry(real, record)?.approved ?? []),
+    ...(main === undefined ? [] : (activeEntry(main, record)?.approved ?? [])),
+  ]);
+}
+
+function trustState(real: string, record: TrustRecord): ClaudeTrustState {
+  const main = mainCheckoutByLocation(real);
+  const config = readClaudeProjectConfig(real, main);
+  const allApproved = (approved: Set<string | undefined>): boolean =>
+    config.every(({ hash }) => hash !== undefined && approved.has(hash));
+  const own = activeEntry(real, record) !== undefined;
+  if (own && allApproved(approvedHashes(real, undefined, record))) return "trusted";
+
+  if (
+    main !== undefined &&
+    activeEntry(main, record) &&
+    isListedWorktree(main, real)
+  ) {
+    // A branch can bring hooks of its own: what the project has not been
+    // approved for needs an approval, also in a worktree.
+    return allApproved(approvedHashes(real, main, record)) ? "trusted" : "changed";
+  }
+  return own ? "changed" : "unconfirmed";
+}
+
+/** `trust-claude-project` approves what the directory it is given has. */
+function directoryToApprove(real: string): string {
+  const main = projectOfWorktree(real);
+  if (main === undefined) return real;
+  const inMain = new Set(readClaudeProjectConfig(main).map(({ hash }) => hash));
+  return readClaudeProjectConfig(real, main).every(({ hash }) => inMain.has(hash))
+    ? main
+    : real;
 }
 
 /** Whether Claude Code may load this directory's own configuration. */
@@ -281,24 +448,16 @@ export function isClaudeProjectTrusted(
   file = claudeProjectTrustFile(),
 ): boolean {
   const real = realDirectory(directory);
-  if (!real) return false;
-  const record = readTrustRecord(file);
   return (
-    isRecordedAsTrusted(real, record) ||
-    isWorktreeOfTrustedProject(real, record)
+    real !== undefined && trustState(real, readTrustRecordFor([real], file)) === "trusted"
   );
 }
 
 /** Claude project configuration present in the directory itself. */
 export function findClaudeProjectConfig(directory: string): string[] {
-  const userConfigDir = realDirectory(
-    process.env.CLAUDE_CONFIG_DIR?.trim() || join(homedir(), ".claude"),
-  );
   // In the home directory `.claude` is the user's own configuration, which
   // the `user` source still loads.
-  const ownConfigDir =
-    userConfigDir !== undefined &&
-    realDirectory(join(directory, ".claude")) === userConfigDir;
+  const ownConfigDir = isUserClaudeDirectory(join(directory, ".claude"));
   return PROJECT_CONFIG_NAMES.filter(
     (name) =>
       !(ownConfigDir && name.startsWith(".claude/")) &&
@@ -322,13 +481,17 @@ export function claudeProjectSettings(
 ): ClaudeProjectSettings {
   const file = claudeProjectTrustFile();
   const directories = [...new Set([directory, ...additionalDirectories])];
-  const untrusted = directories.filter(
-    (candidate) => !isClaudeProjectTrusted(candidate, file),
-  );
+  const record = readTrustRecordFor(directories.map(realDirectory), file);
+  const states = directories.map((candidate) => {
+    const real = realDirectory(candidate);
+    return real === undefined ? "unconfirmed" : trustState(real, record);
+  });
+  const untrusted = directories.filter((_, index) => states[index] !== "trusted");
   if (untrusted.length === 0) {
     return {
       settingSources: [...TRUSTED_SETTING_SOURCES],
       trusted: true,
+      state: "trusted",
       untrusted,
       toTrust: [],
       skipped: [],
@@ -337,12 +500,13 @@ export function claudeProjectSettings(
   return {
     settingSources: [...UNTRUSTED_SETTING_SOURCES],
     trusted: false,
+    state: states.includes("unconfirmed") ? "unconfirmed" : "changed",
     untrusted,
     toTrust: [
       ...new Set(
         untrusted.map((candidate) => {
           const real = realDirectory(candidate);
-          return (real && mainCheckoutByLocation(real)) ?? candidate;
+          return real === undefined ? candidate : directoryToApprove(real);
         }),
       ),
     ],
@@ -353,6 +517,113 @@ export function claudeProjectSettings(
       }))
       .filter(({ found }) => found.length > 0),
   };
+}
+
+export interface ClaudeProjectReview {
+  state: ClaudeTrustState;
+  /** Nothing would be loaded from the untrusted directories. */
+  empty: boolean;
+  /** Stands for exactly what is listed here; an approval has to name it. */
+  fingerprint: string;
+  /** False when a file cannot be shown, so it cannot be approved either. */
+  canTrust: boolean;
+  /** The untrusted directories. */
+  directories: Array<{
+    path: string;
+    /** What an approval is recorded for: for a worktree, its project. */
+    project: string;
+    files: Array<ClaudeConfigFile & { approved: boolean }>;
+    /** Instructions, skills and so on, which are loaded with them. */
+    other: string[];
+  }>;
+}
+
+function reviewDirectories(
+  directory: string,
+  additionalDirectories: readonly string[],
+  record: TrustRecord,
+): ClaudeProjectReview {
+  const states: ClaudeTrustState[] = [];
+  const directories: ClaudeProjectReview["directories"] = [];
+  const identity: unknown[] = [];
+  for (const candidate of new Set([directory, ...additionalDirectories])) {
+    const real = realDirectory(candidate);
+    if (real === undefined) throw new Error(`${candidate} does not exist`);
+    const state = trustState(real, record);
+    if (state === "trusted") continue;
+    states.push(state);
+    const main = projectOfWorktree(real);
+    const project = main ?? real;
+    const config = readClaudeProjectConfig(real, mainCheckoutByLocation(real));
+    const approved = approvedHashes(real, main, record);
+    const listed = new Set(config.map(({ path }) => path));
+    directories.push({
+      path: real,
+      project,
+      files: config.map((file) => ({
+        ...file,
+        approved: file.hash !== undefined && approved.has(file.hash),
+      })),
+      other: findClaudeProjectConfig(real).filter(
+        (name) => !listed.has(join(real, name)),
+      ),
+    });
+    identity.push([real, project, config.map(({ path, hash }) => [path, hash ?? null])]);
+  }
+  return {
+    state:
+      states.length === 0
+        ? "trusted"
+        : states.includes("unconfirmed")
+          ? "unconfirmed"
+          : "changed",
+    empty: directories.every(
+      ({ files, other }) => files.length === 0 && other.length === 0,
+    ),
+    fingerprint: createHash("sha256").update(JSON.stringify(identity)).digest("hex"),
+    canTrust: directories.every(({ files }) =>
+      files.every(({ hash }) => hash !== undefined),
+    ),
+    directories,
+  };
+}
+
+/** What the user has to see before trusting a session's directories. */
+export function reviewClaudeProject(
+  directory: string,
+  additionalDirectories: readonly string[] = [],
+): ClaudeProjectReview {
+  return reviewDirectories(
+    directory,
+    additionalDirectories,
+    readTrustRecordFor(
+      [directory, ...additionalDirectories].map(realDirectory),
+      claudeProjectTrustFile(),
+    ),
+  );
+}
+
+/**
+ * Trust a session's directories as the user saw them in the review with this
+ * fingerprint. Returns false, and records nothing, when they differ from it.
+ */
+export function trustReviewedClaudeProject(
+  directory: string,
+  additionalDirectories: readonly string[],
+  fingerprint: string,
+): boolean {
+  const file = claudeProjectTrustFile();
+  const record = readTrustRecord(file, true);
+  const review = reviewDirectories(directory, additionalDirectories, record);
+  if (review.fingerprint !== fingerprint) return false;
+  for (const { path, project, files } of review.directories) {
+    // Recorded for the project only if git confirms what was shown. The user
+    // has just accepted the project, so git may run there.
+    const target = project !== path && isListedWorktree(project, path) ? project : path;
+    approve(record, target, files);
+  }
+  if (review.directories.length > 0) writeTrustRecord(file, record);
+  return true;
 }
 
 /**
@@ -390,11 +661,13 @@ export function claudeProjectUntrustedNotice(
     )
     .join("\n");
   return (
-    "Claude project settings were not loaded, because the session's folder is not trusted on the Bridge machine.\n\n" +
+    (settings.state === "changed"
+      ? "Claude project settings were not loaded, because the folder's hooks, MCP servers or other settings changed since it was trusted.\n\n"
+      : "Claude project settings were not loaded, because the session's folder is not trusted on the Bridge machine.\n\n") +
     `Not loaded:\n${found}\n\n` +
     "This session uses your user-level Claude settings only. A project's settings can run commands on the Bridge machine when a session starts (hooks, MCP servers), so review them first. " +
-    "To load them, run this on the Bridge machine and start a new session:\n\n" +
+    "To load them, trust the folder in the app, or run this on the Bridge machine and start a new session:\n\n" +
     `${commands}\n\n` +
-    "A folder whose trust prompt you accepted in Claude Code itself is trusted here too."
+    "A folder whose trust prompt you accepted in Claude Code itself is trusted here too, until its hooks, MCP servers or other settings change."
   );
 }
