@@ -626,6 +626,113 @@ class AppLocalizationsZh extends AppLocalizations {
   String get machineAutomaticWsApiKeyWarningConnect => '使用 WS 连接';
 
   @override
+  String get externalConnectTitle => '要连接到这台 Mac / PC 吗？';
+
+  @override
+  String get externalConnectFromLink =>
+      '在 Sozoro 之外打开的链接请求连接到下面的地址。仅当链接是你自己打开的且来源可信时才继续。';
+
+  @override
+  String get externalConnectTransportPlain => 'WS（未加密）';
+
+  @override
+  String get externalConnectIncludesApiKey => '链接中包含 API 密钥，它将为这台 Mac / PC 保存。';
+
+  @override
+  String get externalConnectConsequence =>
+      'Sozoro 将断开当前连接并连接到这里。这台 Mac / PC 会保存到列表中，并成为之后自动重新连接的目标。';
+
+  @override
+  String externalConnectSavedMachine(String name) {
+    return '这是你已保存的 Mac / PC“$name”。';
+  }
+
+  @override
+  String externalConnectKeepsTransport(String name) {
+    return '链接要求使用未加密的连接（WS）。将继续使用为“$name”保存的连接设置。';
+  }
+
+  @override
+  String externalConnectKeepsApiKey(String name) {
+    return '链接中的 API 密钥与为“$name”保存的密钥不同。将继续使用已保存的密钥。';
+  }
+
+  @override
+  String get externalConnectRepairHint =>
+      '如需使用链接中的密钥，请用 Sozoro 内的扫描器扫描配对二维码，或编辑已保存的 Mac / PC。';
+
+  @override
+  String get externalConnectReplaceKey => '替换已保存的密钥';
+
+  @override
+  String get externalConnectReplaceKeyTitle => '要替换已保存的 API 密钥吗？';
+
+  @override
+  String externalConnectReplaceKeyBody(String name) {
+    return '为“$name”保存的 API 密钥将被替换为链接中的密钥。仅当你已在那台 Mac / PC 上更改密钥时才这样做。';
+  }
+
+  @override
+  String get machineErrorSshHostKeyUnverified => 'SSH 主机密钥尚未确认。请连接以进行验证。';
+
+  @override
+  String get machineErrorSshHostKeyChanged => 'SSH 主机密钥已更改，已阻止连接。';
+
+  @override
+  String get sshHostKeyUnknownTitle => '验证此 SSH 服务器';
+
+  @override
+  String sshHostKeyUnknownBody(String host) {
+    return '这是首次通过 SSH 连接到 $host。继续之前，请确认此指纹与服务器上的指纹一致。尚未发送密码或密钥。';
+  }
+
+  @override
+  String get sshHostKeyTypeLabel => '密钥类型';
+
+  @override
+  String get sshHostKeyFingerprintLabel => '指纹';
+
+  @override
+  String get sshHostKeyCompareHint => '在服务器上运行以下命令即可核对：';
+
+  @override
+  String get sshHostKeyTrust => '信任并继续';
+
+  @override
+  String get sshHostKeyChangedTitle => 'SSH 主机密钥已更改';
+
+  @override
+  String sshHostKeyChangedBody(String host) {
+    return '$host 提供的密钥与之前保存的不同。连接可能被拦截，或者服务器已重新安装。未向该服务器发送任何内容。';
+  }
+
+  @override
+  String get sshHostKeySavedLabel => '已保存的指纹';
+
+  @override
+  String get sshHostKeyPresentedLabel => '服务器提供的指纹';
+
+  @override
+  String get sshHostKeyChangedHint =>
+      '如果确定服务器的密钥已更换，请在此 Mac 或 PC 的 SSH 设置中移除已保存的主机密钥，然后重新连接。';
+
+  @override
+  String sshHostKeyRemove(String host) {
+    return '移除 $host 的已保存主机密钥';
+  }
+
+  @override
+  String get sshHostKeyRemoveTitle => '移除已保存的主机密钥？';
+
+  @override
+  String sshHostKeyRemoveBody(String host) {
+    return '将移除为 $host 保存的密钥。下次连接时会再次要求你验证服务器。';
+  }
+
+  @override
+  String get sshHostKeyRemoved => '已移除保存的主机密钥';
+
+  @override
   String get machineEditSshConfiguration => 'SSH 设置';
 
   @override
@@ -4593,7 +4700,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get localBridgePairingBody => '用手机上的 Sozoro 扫描二维码即可连接。';
 
   @override
-  String get localBridgePairingSensitive => '二维码包含 API 密钥，共享屏幕时请注意。';
+  String get localBridgePairingSensitive => '二维码和链接仅包含地址。请在提示时另行输入 API 密钥。';
 
   @override
   String get localBridgePairingNoAddress =>

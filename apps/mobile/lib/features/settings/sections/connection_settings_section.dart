@@ -143,6 +143,8 @@ class ConnectionSettingsSection extends StatelessWidget {
               await cubit.checkHealth(machine.id);
             },
         onTestConnection: cubit.testConnectionWithCredentials,
+        onTrustSshHostKey: cubit.trustSshHostKey,
+        onRemoveSshHostKey: cubit.forgetSshHostKey,
       ),
     );
   }

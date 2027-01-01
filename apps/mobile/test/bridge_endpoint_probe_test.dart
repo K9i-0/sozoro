@@ -56,6 +56,115 @@ void main() {
     });
   });
 
+  group('savedMachineChangesFor', () {
+    Set<SavedMachineChange> changes(
+      Machine saved, {
+      String? storedApiKey,
+      bool? useSsl,
+      BridgeConnectionMode? connectionMode,
+      String? apiKey,
+    }) => savedMachineChangesFor(
+      saved: saved,
+      storedApiKey: storedApiKey,
+      useSsl: useSsl,
+      connectionMode: connectionMode,
+      apiKey: apiKey,
+    );
+
+    const secureOnly = Machine(
+      id: 'm',
+      host: 'bridge.example.com',
+      useSsl: true,
+      connectionMode: BridgeConnectionMode.secureOnly,
+    );
+    const automaticTls = Machine(
+      id: 'm',
+      host: 'bridge.example.com',
+      useSsl: true,
+      hasResolvedTransport: true,
+    );
+    const automaticWs = Machine(id: 'm', host: 'bridge.example.com');
+    const standardOnly = Machine(
+      id: 'm',
+      host: 'bridge.example.com',
+      connectionMode: BridgeConnectionMode.standardOnly,
+    );
+
+    test('a ws:// link lowers every policy except standard-only', () {
+      for (final saved in [secureOnly, automaticTls, automaticWs]) {
+        expect(
+          changes(
+            saved,
+            useSsl: false,
+            connectionMode: BridgeConnectionMode.standardOnly,
+          ),
+          {SavedMachineChange.transportDowngrade},
+          reason: '${saved.connectionMode} useSsl=${saved.useSsl}',
+        );
+      }
+      expect(
+        changes(
+          standardOnly,
+          useSsl: false,
+          connectionMode: BridgeConnectionMode.standardOnly,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a wss:// link and unset values lower nothing', () {
+      for (final saved in [
+        secureOnly,
+        automaticTls,
+        automaticWs,
+        standardOnly,
+      ]) {
+        expect(
+          changes(
+            saved,
+            useSsl: true,
+            connectionMode: BridgeConnectionMode.secureOnly,
+          ),
+          isEmpty,
+        );
+        expect(changes(saved), isEmpty);
+      }
+    });
+
+    test('only a different key replaces a stored key', () {
+      expect(changes(standardOnly, storedApiKey: 'stored', apiKey: 'other'), {
+        SavedMachineChange.apiKeyReplacement,
+      });
+      expect(
+        changes(standardOnly, storedApiKey: 'stored', apiKey: ' stored '),
+        isEmpty,
+      );
+      expect(changes(standardOnly, storedApiKey: 'stored'), isEmpty);
+      expect(
+        changes(standardOnly, storedApiKey: 'stored', apiKey: ''),
+        isEmpty,
+      );
+      expect(changes(standardOnly, apiKey: 'first-key'), isEmpty);
+      expect(changes(standardOnly, storedApiKey: '', apiKey: 'first'), isEmpty);
+    });
+
+    test('reports both changes together', () {
+      expect(
+        changes(
+          secureOnly,
+          storedApiKey: 'stored',
+          useSsl: false,
+          connectionMode: BridgeConnectionMode.standardOnly,
+          apiKey: 'other',
+        ),
+        {
+          SavedMachineChange.transportDowngrade,
+          SavedMachineChange.apiKeyReplacement,
+        },
+      );
+    });
+  });
+
   group('BridgeEndpointProbe', () {
     test('automatic prefers HTTPS when both transports are healthy', () async {
       final requested = <Uri>[];

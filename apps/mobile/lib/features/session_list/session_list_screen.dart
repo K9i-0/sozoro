@@ -32,11 +32,14 @@ import '../../services/app_update_service.dart';
 import '../../services/bridge_endpoint_probe.dart';
 import '../../services/bridge_service.dart';
 import '../../services/hidden_projects_store.dart';
+import '../../services/machine_manager_service.dart'
+    show SavedMachineChangeRefused;
 import '../../services/draft_service.dart';
 import '../../services/connect_deep_link_scope.dart';
 import '../../services/connection_url_parser.dart';
 import '../../services/platform_environment_service.dart';
 import '../../services/ssh_bridge_tunnel_service.dart';
+import '../../services/ssh_host_keys.dart';
 import '../../widgets/workspace_pane_chrome.dart';
 import '../../widgets/adaptive_context_menu.dart';
 import '../../theme/provider_style.dart';
@@ -57,12 +60,14 @@ import 'widgets/worker_visibility.dart';
 import 'state/session_list_state.dart';
 import 'services/session_start_defaults_store.dart';
 import 'widgets/connect_form.dart';
+import 'widgets/external_connection_dialog.dart';
 import 'widgets/home_content.dart';
 import 'widgets/machine_edit_sheet.dart';
 import 'widgets/machine_quick_connect_sheet.dart';
 import 'widgets/session_list_app_bar.dart';
 import 'widgets/usage_summary.dart';
 import 'widgets/session_list_loading_view.dart';
+import 'widgets/ssh_host_key_dialog.dart';
 import 'workspace_shell_screen.dart';
 
 export 'services/session_resume_coordinator.dart'
@@ -570,6 +575,11 @@ class _SessionListScreenState extends State<SessionListScreen>
   /// otherwise the app-level notifier from [ConnectDeepLinkScope].
   ValueNotifier<ConnectionParams?>? _deepLinkNotifier;
 
+  /// Completes when the connection parameters from outside the app that are
+  /// being handled now are done with. Later ones wait for it, so that their
+  /// confirmation cannot appear under a tap meant for an open one.
+  Future<void> _externalConnection = Future.value();
+
   /// Key to access HomeContent state for programmatic search (Cmd+K).
   final _homeContentKey = GlobalKey<HomeContentState>();
 
@@ -761,9 +771,10 @@ class _SessionListScreenState extends State<SessionListScreen>
     _deepLinkNotifier?.addListener(_onDeepLink);
     if (_deepLinkNotifier?.value != null) {
       // A link arrived before this screen subscribed (e.g. cold start).
-      // It takes precedence over auto-connecting to the saved URL.
+      // It is handled before auto-connecting to the saved URL, which is
+      // resumed if the user declines the link.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _onDeepLink();
+        if (mounted) _onDeepLink(resumeAutoConnectIfDeclined: true);
       });
     } else {
       _loadPreferencesAndAutoConnect();
@@ -810,12 +821,168 @@ class _SessionListScreenState extends State<SessionListScreen>
     setState(() => _showMacOSNativeAppBanner = false);
   }
 
-  void _onDeepLink() {
+  void _onDeepLink({bool resumeAutoConnectIfDeclined = false}) {
     final params = _deepLinkNotifier?.value;
     if (params == null) return;
     // Reset notifier to avoid re-triggering
     _deepLinkNotifier?.value = null;
-    _connectWithParams(params.serverUrl, params.token);
+    unawaited(
+      _connectFromParams(
+        params,
+        resumeAutoConnectIfDeclined: resumeAutoConnectIfDeclined,
+      ),
+    );
+  }
+
+  /// Entry point for connection parameters that were not typed into this
+  /// screen: deep links, scanned QR codes, copied or pasted links and the
+  /// Local Bridge screen. Only the last is acted on without asking.
+  ///
+  /// [addedByHand] marks an address pasted into the add-machine sheet. Like
+  /// one typed there it may be a bare `host[:port]`, and what it adds is kept
+  /// as a favorite.
+  Future<void> _connectFromParams(
+    ConnectionParams params, {
+    bool resumeAutoConnectIfDeclined = false,
+    bool addedByHand = false,
+  }) async {
+    if (params.origin == ConnectionParamsOrigin.inApp) {
+      await _connectWithParams(params.serverUrl, params.token);
+      return;
+    }
+    // One at a time: wait until the parameters before these are done with.
+    final previous = _externalConnection;
+    final done = Completer<void>();
+    _externalConnection = done.future;
+    await previous;
+    try {
+      final accepted =
+          mounted &&
+          await _confirmExternalConnection(params, addedByHand: addedByHand);
+      if (!accepted && resumeAutoConnectIfDeclined && mounted) {
+        unawaited(_loadPreferencesAndAutoConnect());
+      }
+    } finally {
+      done.complete();
+    }
+  }
+
+  /// Asks the user before acting on [params] from outside the app, and
+  /// connects if they accept. Returns false when they did not; until then
+  /// nothing is contacted, saved, disconnected or overwritten.
+  ///
+  /// A machine that is already saved for the same host and port never gets a
+  /// weaker transport from [params], and its stored API key is replaced only
+  /// after a second confirmation that a deep link is never offered.
+  Future<bool> _confirmExternalConnection(
+    ConnectionParams params, {
+    bool addedByHand = false,
+  }) async {
+    final url = params.serverUrl.trim();
+    final hasScheme = url.startsWith('ws://') || url.startsWith('wss://');
+    // Only the add-machine sheet passes on an address without a scheme. Its
+    // transport is found by probing, as for a typed one.
+    if (!hasScheme && !addedByHand) return false;
+    // Host and port as _connectWithParams records them.
+    final endpoint = Uri.tryParse(
+      hasScheme
+          ? url
+                .replaceFirst('ws://', 'http://')
+                .replaceFirst('wss://', 'https://')
+          : 'ws://$url',
+    );
+    if (endpoint == null || endpoint.host.isEmpty) return false;
+    final useSsl = hasScheme ? endpoint.scheme == 'https' : null;
+    final port = (hasScheme ? endpoint.port != 0 : endpoint.hasPort)
+        ? endpoint.port
+        : 8765;
+    final token = params.token?.trim() ?? '';
+
+    final cubit = context.read<MachineManagerCubit?>();
+    await cubit?.waitUntilLoaded();
+    final saved = cubit?.findByHostPort(endpoint.host, port);
+    final storedKey = saved == null
+        ? ''
+        : (await cubit!.getApiKey(saved.id))?.trim() ?? '';
+    if (!mounted) return false;
+    final changes = saved == null
+        ? const <SavedMachineChange>{}
+        : savedMachineChangesFor(
+            saved: saved,
+            storedApiKey: storedKey,
+            useSsl: useSsl,
+            connectionMode: switch (useSsl) {
+              null => null,
+              true => BridgeConnectionMode.secureOnly,
+              false => BridgeConnectionMode.standardOnly,
+            },
+            apiKey: token,
+          );
+    final keepsSavedApiKey = changes.contains(
+      SavedMachineChange.apiKeyReplacement,
+    );
+    final canReplaceApiKey =
+        keepsSavedApiKey && params.origin != ConnectionParamsOrigin.deepLink;
+
+    final choice = await showDialog<ExternalConnectionChoice>(
+      context: context,
+      builder: (_) => ExternalConnectionDialog(
+        origin: params.origin,
+        host: endpoint.host,
+        port: port,
+        useSsl: useSsl,
+        savesApiKey: token.isNotEmpty && storedKey.isEmpty,
+        savedMachineName: saved?.displayName,
+        keepsSavedTransport: changes.contains(
+          SavedMachineChange.transportDowngrade,
+        ),
+        keepsSavedApiKey: keepsSavedApiKey,
+        canReplaceApiKey: canReplaceApiKey,
+      ),
+    );
+    if (choice == null || !mounted) return false;
+
+    var approved = const <SavedMachineChange>{};
+    if (choice == ExternalConnectionChoice.replaceApiKey) {
+      if (saved == null || !canReplaceApiKey) return false;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (_) =>
+            ReplaceSavedApiKeyDialog(machineName: saved.displayName),
+      );
+      if (confirmed != true || !mounted) return false;
+      approved = const {SavedMachineChange.apiKeyReplacement};
+    }
+
+    if (saved == null || changes.isEmpty) {
+      // A new machine, or nothing saved would be weakened or replaced.
+      await _connectWithParams(
+        params.serverUrl,
+        params.token,
+        markFavorite: addedByHand,
+        approvedSavedMachineChanges: const {},
+      );
+      return true;
+    }
+
+    // The link conflicts with what is saved, so it only chooses which saved
+    // machine to open. Its transport is not applied. Its key is stored when
+    // the machine has none, or when the user confirmed the replacement.
+    if (token.isNotEmpty && (storedKey.isEmpty || approved.isNotEmpty)) {
+      try {
+        await cubit!.recordConnection(
+          host: saved.host,
+          port: saved.port,
+          apiKey: token,
+          approvedSavedMachineChanges: approved,
+        );
+      } on SavedMachineChangeRefused {
+        // A key was saved after the user was asked. Keep it.
+      }
+      if (!mounted) return true;
+    }
+    await _connectToMachineConfig(cubit!.getMachine(saved.id) ?? saved);
+    return true;
   }
 
   Future<void> _loadPreferencesAndAutoConnect() async {
@@ -861,6 +1028,10 @@ class _SessionListScreenState extends State<SessionListScreen>
     String? apiKey, {
     BridgeConnectionMode? requestedConnectionMode,
     bool markFavorite = false,
+
+    /// Non-null when the values came from outside the app and the user
+    /// confirmed them; see [MachineManagerService.recordConnection].
+    Set<SavedMachineChange>? approvedSavedMachineChanges,
   }) async {
     var url = rawUrl.trim();
     if (url.isEmpty) return;
@@ -944,14 +1115,24 @@ class _SessionListScreenState extends State<SessionListScreen>
         url.replaceFirst('ws://', 'http://').replaceFirst('wss://', 'https://'),
       );
       if (uri != null) {
-        await machineManagerCubit.recordConnection(
-          host: uri.host,
-          port: uri.port != 0 ? uri.port : 8765,
-          apiKey: trimmedApiKey.isNotEmpty ? trimmedApiKey : null,
-          useSsl: uri.scheme == 'https',
-          connectionMode: connectionMode,
-          markFavorite: markFavorite,
-        );
+        try {
+          await machineManagerCubit.recordConnection(
+            host: uri.host,
+            port: uri.port != 0 ? uri.port : 8765,
+            apiKey: trimmedApiKey.isNotEmpty ? trimmedApiKey : null,
+            useSsl: uri.scheme == 'https',
+            connectionMode: connectionMode,
+            markFavorite: markFavorite,
+            approvedSavedMachineChanges: approvedSavedMachineChanges,
+          );
+        } on SavedMachineChangeRefused catch (refused) {
+          // What is saved for this machine would be weakened or replaced
+          // after all: it changed after the user was asked, or the probe of
+          // a bare address found a weaker transport. Keep it and connect
+          // through the saved configuration.
+          if (mounted) await _connectToMachineConfig(refused.machine);
+          return;
+        }
       }
     }
 
@@ -1117,7 +1298,7 @@ class _SessionListScreenState extends State<SessionListScreen>
       const QrScanRoute(),
     );
     if (result != null && mounted) {
-      _connectWithParams(result.serverUrl, result.token);
+      unawaited(_connectFromParams(result));
     }
   }
 
@@ -1125,7 +1306,7 @@ class _SessionListScreenState extends State<SessionListScreen>
     await handleClipboardConnect(
       context,
       readClipboard: widget.clipboardReader ?? defaultClipboardTextReader,
-      onConnect: (params) => _connectWithParams(params.serverUrl, params.token),
+      onConnect: (params) => unawaited(_connectFromParams(params)),
     );
   }
 
@@ -3204,11 +3385,22 @@ class _SessionListScreenState extends State<SessionListScreen>
     final tunnelService = context.read<SshBridgeTunnelService?>();
     unawaited(cubit.refreshLatestBridgeVersionIfStale());
     late final String wsUrl;
+    // Asked once, also when the connection runs again after the user has
+    // accepted an SSH host key.
+    String? typedPassword;
     try {
-      wsUrl = await cubit.buildWsUrl(
-        machine.id,
-        promptForPassword: () => _promptForPassword(machine.displayName),
+      wsUrl = await runWithSshHostKeyApproval(
+        context,
+        trust: cubit.trustSshHostKey,
+        action: () => cubit.buildWsUrl(
+          machine.id,
+          promptForPassword: () async =>
+              typedPassword ??= await _promptForPassword(machine.displayName),
+        ),
       );
+    } on SshHostKeyProblem {
+      // Already shown to the user.
+      return false;
     } catch (e) {
       if (mounted) {
         AppToast.of(context).show(e.toString());
@@ -3325,7 +3517,11 @@ class _SessionListScreenState extends State<SessionListScreen>
       }
     }
 
-    final success = await cubit.updateBridge(m.machine.id, password: password);
+    if (!mounted) return;
+    final success = await _runSshAction(
+      () => cubit.updateBridge(m.machine.id, password: password),
+    );
+    if (success == null) return;
 
     if (success && mounted) {
       AppToast.of(context).show(l.bridgeServerUpdated);
@@ -3349,7 +3545,11 @@ class _SessionListScreenState extends State<SessionListScreen>
       }
     }
 
-    final success = await cubit.startBridge(m.machine.id, password: password);
+    if (!mounted) return;
+    final success = await _runSshAction(
+      () => cubit.startBridge(m.machine.id, password: password),
+    );
+    if (success == null) return;
 
     if (success && mounted) {
       AppToast.of(context).show(l.bridgeServerStarted);
@@ -3373,13 +3573,32 @@ class _SessionListScreenState extends State<SessionListScreen>
       }
     }
 
-    final success = await cubit.stopBridge(m.machine.id, password: password);
+    if (!mounted) return;
+    final success = await _runSshAction(
+      () => cubit.stopBridge(m.machine.id, password: password),
+    );
+    if (success == null) return;
 
     if (success && mounted) {
       AppToast.of(context).show(l.bridgeServerStopped);
     } else if (mounted) {
       final error = cubit.state.error;
       AppToast.of(context).show(error ?? l.failedToStopServer);
+    }
+  }
+
+  /// Runs a Bridge start, stop or update over SSH, letting the user confirm
+  /// an SSH host key that is seen for the first time. Null when a host key
+  /// kept [action] from running; the user has been told why.
+  Future<bool?> _runSshAction(Future<bool> Function() action) async {
+    try {
+      return await runWithSshHostKeyApproval(
+        context,
+        trust: context.read<MachineManagerCubit>().trustSshHostKey,
+        action: action,
+      );
+    } on SshHostKeyProblem {
+      return null;
     }
   }
 
@@ -3469,6 +3688,8 @@ class _SessionListScreenState extends State<SessionListScreen>
               await cubit.checkHealth(machine.id);
             },
         onTestConnection: cubit.testConnectionWithCredentials,
+        onTrustSshHostKey: cubit.trustSshHostKey,
+        onRemoveSshHostKey: cubit.forgetSshHostKey,
       ),
     );
   }
@@ -3520,9 +3741,18 @@ class _SessionListScreenState extends State<SessionListScreen>
       builder: (ctx) => MachineQuickConnectSheet(
         readClipboard: widget.clipboardReader ?? defaultClipboardTextReader,
         onCheck: _checkQuickConnectTarget,
-        // Added by hand, like the full form: keep it as a favorite.
-        onConnect: (target, apiKey) =>
-            _connectWithParams(target, apiKey, markFavorite: true),
+        // Added by hand, like the full form: keep it as a favorite. A
+        // pasted address is asked about first, like a copied link.
+        onConnect: (target, apiKey, {required pasted}) => pasted
+            ? _connectFromParams(
+                ConnectionParams(
+                  serverUrl: target,
+                  token: apiKey,
+                  origin: ConnectionParamsOrigin.clipboard,
+                ),
+                addedByHand: true,
+              )
+            : _connectWithParams(target, apiKey, markFavorite: true),
         onOpenAdvanced: _showAddMachineForm,
       ),
     );
@@ -3614,6 +3844,8 @@ class _SessionListScreenState extends State<SessionListScreen>
           }
         },
         onTestConnection: cubit.testConnectionWithCredentials,
+        onTrustSshHostKey: cubit.trustSshHostKey,
+        onRemoveSshHostKey: cubit.forgetSshHostKey,
       ),
     );
   }

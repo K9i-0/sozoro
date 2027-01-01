@@ -226,6 +226,75 @@
   "machineAutomaticWsApiKeyWarningTitle": "標準接続（WS）が見つかりました",
   "machineAutomaticWsApiKeyWarningBody": "この接続先は暗号化されていない WS で見つかりました。API キーは通信の暗号化なしで送信されます。信頼できるローカルネットワークまたは VPN 内の場合のみ続けてください。",
   "machineAutomaticWsApiKeyWarningConnect": "WSで接続",
+  "externalConnectTitle": "この Mac / PC に接続しますか？",
+  "externalConnectFromLink": "Sozoro の外で開かれたリンクが、下記のアドレスへの接続を求めています。自分で開いたリンクで、入手元を信頼できる場合のみ続けてください。",
+  "externalConnectTransportPlain": "WS（暗号化なし）",
+  "externalConnectIncludesApiKey": "リンクには API キーが含まれており、この Mac / PC 用に保存されます。",
+  "externalConnectConsequence": "現在の接続を終了して、こちらに接続します。この Mac / PC は一覧に保存され、今後自動的に再接続する接続先になります。",
+  "externalConnectSavedMachine": "保存済みの Mac / PC「{name}」です。",
+  "@externalConnectSavedMachine": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "externalConnectKeepsTransport": "リンクは暗号化されていない接続（WS）を求めています。「{name}」に保存されている接続設定をそのまま使います。",
+  "@externalConnectKeepsTransport": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "externalConnectKeepsApiKey": "リンクの API キーは「{name}」に保存されているものと異なります。保存済みのキーをそのまま使います。",
+  "@externalConnectKeepsApiKey": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "externalConnectRepairHint": "リンクのキーを使うには、Sozoro 内のスキャナーで接続用の QR コードを読み取るか、保存済みの Mac / PC を編集してください。",
+  "externalConnectReplaceKey": "保存済みのキーを置き換える",
+  "externalConnectReplaceKeyTitle": "保存済みの API キーを置き換えますか？",
+  "externalConnectReplaceKeyBody": "「{name}」に保存されている API キーを、リンクに含まれるキーで置き換えます。その Mac / PC でキーを変更した場合のみ実行してください。",
+  "@externalConnectReplaceKeyBody": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "machineErrorSshHostKeyUnverified": "SSH ホスト鍵が未確認です。接続して確認してください",
+  "machineErrorSshHostKeyChanged": "SSH ホスト鍵が変わりました。接続をブロックしました",
+  "sshHostKeyUnknownTitle": "SSH サーバーの確認",
+  "sshHostKeyUnknownBody": "{host} に SSH で接続するのは初めてです。続ける前に、このフィンガープリントがサーバーのものと一致するか確認してください。パスワードや鍵はまだ送信していません。",
+  "@sshHostKeyUnknownBody": {
+    "placeholders": {
+      "host": { "type": "String" }
+    }
+  },
+  "sshHostKeyTypeLabel": "鍵の種類",
+  "sshHostKeyFingerprintLabel": "フィンガープリント",
+  "sshHostKeyCompareHint": "サーバー側で次のコマンドを実行すると照合できます:",
+  "sshHostKeyTrust": "信頼して続ける",
+  "sshHostKeyChangedTitle": "SSH ホスト鍵が変わりました",
+  "sshHostKeyChangedBody": "{host} が、保存済みのものと異なる鍵を提示しました。通信が傍受されているか、サーバーが再インストールされた可能性があります。このサーバーには何も送信していません。",
+  "@sshHostKeyChangedBody": {
+    "placeholders": {
+      "host": { "type": "String" }
+    }
+  },
+  "sshHostKeySavedLabel": "保存済みのフィンガープリント",
+  "sshHostKeyPresentedLabel": "提示されたフィンガープリント",
+  "sshHostKeyChangedHint": "サーバーの鍵を入れ替えたことが確かな場合は、この Mac / PC の SSH 設定で保存済みのホスト鍵を削除してから、もう一度接続してください。",
+  "sshHostKeyRemove": "{host} の保存済みホスト鍵を削除",
+  "@sshHostKeyRemove": {
+    "placeholders": {
+      "host": { "type": "String" }
+    }
+  },
+  "sshHostKeyRemoveTitle": "保存済みのホスト鍵を削除しますか？",
+  "sshHostKeyRemoveBody": "{host} の保存済みの鍵を削除します。次回の接続時に、サーバーの確認をもう一度求めます。",
+  "@sshHostKeyRemoveBody": {
+    "placeholders": {
+      "host": { "type": "String" }
+    }
+  },
+  "sshHostKeyRemoved": "保存済みのホスト鍵を削除しました",
   "machineEditSshConfiguration": "SSH 設定",
   "machineEditEnableSshRemoteStartup": "SSH リモート起動を有効にする",
   "machineEditEnableSshRemoteStartupSubtitle": "オフライン時に Bridge Server をリモート起動します",
@@ -2096,7 +2165,7 @@
   "localBridgeChangePort": "別のポートのBridgeを管理",
   "localBridgePairingTitle": "スマホをつなぐ",
   "localBridgePairingBody": "スマホのSozoroでQRコードを読み取ると接続できます。",
-  "localBridgePairingSensitive": "QRコードにはAPIキーが含まれます。画面共有に注意してください。",
+  "localBridgePairingSensitive": "QRコードとリンクには接続先だけが含まれます。APIキーは求められたときに別途入力してください。",
   "localBridgePairingNoAddress": "他の端末から届くアドレスが見つかりません。Wi-FiかTailscaleに接続してください。",
   "localBridgeCopyLink": "接続リンクをコピー",
   "localBridgeShowQr": "QRコードを表示",

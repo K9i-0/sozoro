@@ -2,10 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../models/machine.dart';
+import '../../../services/ssh_host_keys.dart';
 import '../../../services/ssh_startup_service.dart';
 import '../../../theme/app_theme.dart';
 import '../../../utils/network_endpoint.dart';
 import 'machine_card.dart';
+import 'ssh_host_key_dialog.dart';
 
 /// Bottom sheet for adding or editing a remote machine configuration.
 class MachineEditSheet extends StatefulWidget {
@@ -61,6 +63,12 @@ class MachineEditSheet extends StatefulWidget {
   })
   onTestConnection;
 
+  /// Saves an SSH host key the user accepted while testing the connection.
+  final Future<void> Function(SshHostKeyUnknown offer) onTrustSshHostKey;
+
+  /// Removes the SSH host key saved for a host and port.
+  final Future<void> Function(String host, int port) onRemoveSshHostKey;
+
   const MachineEditSheet({
     super.key,
     this.machine,
@@ -72,6 +80,8 @@ class MachineEditSheet extends StatefulWidget {
     required this.onSave,
     this.onSaveAndConnect,
     required this.onTestConnection,
+    required this.onTrustSshHostKey,
+    required this.onRemoveSshHostKey,
   });
 
   @override
@@ -227,7 +237,9 @@ class _MachineEditSheetState extends State<MachineEditSheet> {
       _testResult = null;
     });
 
-    try {
+    // A refused SSH host key is thrown, so that the user can be asked about
+    // it and the test run again.
+    Future<SshResult> runTest() async {
       final result = await widget.onTestConnection(
         host: normalizeHostInput(_hostController.text),
         sshPort: int.tryParse(_sshPortController.text) ?? 22,
@@ -265,12 +277,32 @@ class _MachineEditSheetState extends State<MachineEditSheet> {
                   : widget.existingSshPrivateKey
             : null,
       );
+      final problem = result.hostKeyProblem;
+      if (problem != null) throw problem;
+      return result;
+    }
+
+    try {
+      final result = await runWithSshHostKeyApproval(
+        context,
+        trust: widget.onTrustSshHostKey,
+        action: runTest,
+      );
 
       setState(() {
         _testResult = result.success
             ? l.machineEditConnectionSuccessful
             : result.error;
         _testSuccess = result.success;
+      });
+    } on SshHostKeyProblem catch (problem) {
+      // Already shown to the user in full.
+      setState(() {
+        _testResult = switch (problem) {
+          SshHostKeyUnknown() => l.machineErrorSshHostKeyUnverified,
+          SshHostKeyChanged() => l.machineErrorSshHostKeyChanged,
+        };
+        _testSuccess = false;
       });
     } catch (e) {
       setState(() {
@@ -978,6 +1010,17 @@ class _MachineEditSheetState extends State<MachineEditSheet> {
                             ),
                           ),
                         ],
+
+                        const SizedBox(height: 8),
+                        _SavedSshHostKeyActions(
+                          hostController: _hostController,
+                          sshPortController: _sshPortController,
+                          jumpHostController: _sshJumpEnabled
+                              ? _sshJumpHostController
+                              : null,
+                          jumpPortController: _sshJumpPortController,
+                          onRemove: widget.onRemoveSshHostKey,
+                        ),
                       ],
 
                       const SizedBox(height: 32),
@@ -1102,6 +1145,61 @@ class _ConnectionModeField extends StatelessWidget {
       ],
       onChanged: (next) {
         if (next != null) onChanged(next);
+      },
+    );
+  }
+}
+
+/// Lets the user remove the SSH host keys saved for the servers in the
+/// form, which is needed before a server whose key changed is trusted again.
+class _SavedSshHostKeyActions extends StatelessWidget {
+  final TextEditingController hostController;
+  final TextEditingController sshPortController;
+
+  /// Null when no jump host is used.
+  final TextEditingController? jumpHostController;
+  final TextEditingController jumpPortController;
+  final Future<void> Function(String host, int port) onRemove;
+
+  const _SavedSshHostKeyActions({
+    required this.hostController,
+    required this.sshPortController,
+    required this.jumpHostController,
+    required this.jumpPortController,
+    required this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        hostController,
+        sshPortController,
+        jumpHostController,
+        jumpPortController,
+      ]),
+      builder: (context, _) {
+        final host = normalizeHostInput(hostController.text);
+        final jumpHost = normalizeHostInput(jumpHostController?.text ?? '');
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (host.isNotEmpty)
+              SshHostKeyRemoveButton(
+                key: const ValueKey('ssh_host_key_remove_button'),
+                host: host,
+                port: int.tryParse(sshPortController.text) ?? 22,
+                onRemove: onRemove,
+              ),
+            if (jumpHost.isNotEmpty)
+              SshHostKeyRemoveButton(
+                key: const ValueKey('ssh_jump_host_key_remove_button'),
+                host: jumpHost,
+                port: int.tryParse(jumpPortController.text) ?? 22,
+                onRemove: onRemove,
+              ),
+          ],
+        );
       },
     );
   }

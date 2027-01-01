@@ -112,6 +112,44 @@ void main() {
     expect(find.text(machineErrorSecureConnectionUnavailable), findsNothing);
   });
 
+  testWidgets('offers Connect while the SSH host key is not confirmed, so '
+      'the connect flow can show it', (tester) async {
+    var connectCount = 0;
+    await _pumpCard(
+      tester,
+      status: MachineStatus.offline,
+      lastError: machineErrorSshHostKeyUnverified,
+      onConnect: () => connectCount++,
+    );
+
+    expect(
+      find.text('SSH host key not confirmed. Connect to verify it.'),
+      findsOneWidget,
+    );
+    // Not Start: starting would restart a Bridge that may be running.
+    expect(find.text('Start'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('machine_connect_button')));
+    expect(connectCount, 1);
+  });
+
+  testWidgets('does not offer Connect when the SSH host key changed', (
+    tester,
+  ) async {
+    await _pumpCard(
+      tester,
+      status: MachineStatus.offline,
+      lastError: machineErrorSshHostKeyChanged,
+      sshEnabled: false,
+    );
+
+    expect(
+      find.text('SSH host key changed. Connection blocked.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('machine_connect_button')), findsNothing);
+  });
+
   group('MachineCard menu', () {
     testWidgets('uses a full touch target and routes edit and delete taps', (
       tester,

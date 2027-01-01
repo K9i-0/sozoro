@@ -21,6 +21,7 @@ void main() {
       final params = (result as ClipboardConnectSuccess).params;
       expect(params.serverUrl, 'ws://100.64.0.1:8765');
       expect(params.token, 'secret123');
+      expect(params.origin, ConnectionParamsOrigin.clipboard);
     });
 
     test('parses direct wss:// URL', () async {
@@ -42,6 +43,7 @@ void main() {
       expect(result, isA<ClipboardConnectSuccess>());
       final params = (result as ClipboardConnectSuccess).params;
       expect(params.serverUrl, 'ws://192.168.1.50:8765');
+      expect(params.origin, ConnectionParamsOrigin.clipboard);
     });
 
     test(

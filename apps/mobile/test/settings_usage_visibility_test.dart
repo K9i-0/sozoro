@@ -28,6 +28,7 @@ import 'package:ccpocket/services/database_service.dart';
 import 'package:ccpocket/services/in_app_review_service.dart';
 import 'package:ccpocket/services/machine_manager_service.dart';
 import 'package:ccpocket/services/revenuecat_service.dart';
+import 'package:ccpocket/services/ssh_host_keys.dart';
 import 'package:ccpocket/services/ssh_startup_service.dart';
 import 'package:ccpocket/services/support_banner_service.dart';
 import 'package:ccpocket/theme/usage_level_color.dart';
@@ -41,6 +42,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/bridge_version_test_values.dart';
+import 'helpers/ssh_host_key_fixtures.dart';
 import 'local_bridge/local_bridge_fakes.dart';
 
 class _FakeBridgeService extends BridgeService {
@@ -178,6 +180,9 @@ class _StaticMachineManagerService implements MachineManagerService {
   _StaticMachineManagerService(this._statuses, {this.sshPassword});
 
   @override
+  final sshHostKeys = SshHostKeyVerifier(MemorySecureStorage());
+
+  @override
   Stream<List<MachineWithStatus>> get machines => _controller.stream;
 
   @override
@@ -207,6 +212,7 @@ class _StaticMachineManagerService implements MachineManagerService {
     bool? useSsl,
     BridgeConnectionMode? connectionMode,
     bool markFavorite = false,
+    Set<SavedMachineChange>? approvedSavedMachineChanges,
   }) async {
     return Machine(
       id: 'recorded',

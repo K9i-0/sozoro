@@ -8,6 +8,12 @@ part 'machine.g.dart';
 const machineErrorBridgeNotFound = 'bridge_not_found';
 const machineErrorSecureConnectionUnavailable = 'secure_connection_unavailable';
 
+/// The SSH jump host's key has not been accepted by the user yet.
+const machineErrorSshHostKeyUnverified = 'ssh_host_key_unverified';
+
+/// The SSH jump host presented another key than the one saved for it.
+const machineErrorSshHostKeyChanged = 'ssh_host_key_changed';
+
 Map<String, dynamic> _migrateMachineJson(Map<String, dynamic> json) {
   final migrated = Map<String, dynamic>.from(json);
   migrated.putIfAbsent(

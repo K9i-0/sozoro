@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../models/machine.dart';
 import 'machine_manager_service.dart';
+import 'ssh_host_keys.dart';
 
 typedef _StartingTunnel = ({String signature, Future<_BridgeTunnel> tunnel});
 
@@ -46,7 +47,10 @@ class SshBridgeTunnelService {
     this.debugLog,
     @visibleForTesting SshJumpClientConnector? connectJumpClient,
   }) : _connectJumpClient =
-           connectJumpClient ?? _BridgeTunnel._defaultConnectJumpClient;
+           connectJumpClient ??
+           _BridgeTunnel._verifyingJumpClientConnector(
+             _machineManager.sshHostKeys,
+           );
 
   /// Whether tunnels are currently suspended because the app is backgrounded.
   bool get isSuspendedForBackground => _suspendedForBackground;
@@ -160,6 +164,7 @@ class SshBridgeTunnelService {
     String? password,
     String? privateKey,
     void Function(String?)? debugLog,
+    required SshHostKeyCheck hostKey,
   }) => _BridgeTunnel._createClient(
     socket,
     username: username,
@@ -167,6 +172,7 @@ class SshBridgeTunnelService {
     password: password,
     privateKey: privateKey,
     debugLog: debugLog,
+    hostKey: hostKey,
   );
 
   Future<_BridgeTunnel?> _ensureTunnel(
@@ -193,6 +199,13 @@ class SshBridgeTunnelService {
       if (existing != null && existing.signature == signature) {
         if (!_suspendedForBackground) {
           existing.resume();
+          if (existing.hostKeyProblem != null) {
+            // The last reconnect was refused because of the jump host's key.
+            // Try again now, so this caller is told if it still is, instead
+            // of getting a local port that leads nowhere.
+            await existing.recheckHostKey();
+            continue;
+          }
         }
         return existing;
       }
@@ -387,6 +400,9 @@ class _BridgeTunnel {
   final SshJumpClientConnector _connectJumpClient;
   SSHClient _jumpClient;
   Future<SSHClient>? _redial;
+
+  /// Set while the last reconnect was refused because of the jump host's key.
+  SshHostKeyProblem? hostKeyProblem;
   late final ServerSocket _server;
   late final StreamSubscription<Socket> _serverSubscription;
   final Set<Socket> _localSockets = {};
@@ -513,33 +529,44 @@ class _BridgeTunnel {
     }
   }
 
-  static Future<SSHClient> _defaultConnectJumpClient({
-    required String host,
-    required int port,
-    required String username,
-    required SshAuthType authType,
-    required String? password,
-    required String? privateKey,
-    required Duration timeout,
-    required void Function(String?)? debugLog,
-  }) async {
-    final socket = await SSHSocket.connect(host, port, timeout: timeout);
-    final client = _createClient(
-      socket,
-      username: username,
-      authType: authType,
-      password: password,
-      privateKey: privateKey,
-      debugLog: debugLog,
-    );
-    try {
-      await client.ping().timeout(timeout);
-      return client;
-    } catch (_) {
-      _closeQuietly(client);
-      rethrow;
-    }
-  }
+  /// The connector used outside tests. It serves the first connection and
+  /// every reconnect, so the jump host's key is checked each time.
+  static SshJumpClientConnector _verifyingJumpClientConnector(
+    SshHostKeyVerifier hostKeys,
+  ) =>
+      ({
+        required host,
+        required port,
+        required username,
+        required authType,
+        required password,
+        required privateKey,
+        required timeout,
+        required debugLog,
+      }) async {
+        final hostKey = await hostKeys.checkFor(host, port);
+        final socket = await SSHSocket.connect(host, port, timeout: timeout);
+        final client = _createClient(
+          socket,
+          username: username,
+          authType: authType,
+          password: password,
+          privateKey: privateKey,
+          debugLog: debugLog,
+          hostKey: hostKey,
+        );
+        try {
+          await client.ping().timeout(timeout);
+          return client;
+        } catch (_) {
+          _closeQuietly(client);
+          // The library reports a refused host key as an aborted
+          // authentication; say what really happened.
+          final problem = hostKey.problem;
+          if (problem != null) throw problem;
+          rethrow;
+        }
+      };
 
   /// Closes [client] without waiting; a dead connection may fail to close
   /// cleanly, which is not an error here.
@@ -578,6 +605,7 @@ class _BridgeTunnel {
     required String? password,
     required String? privateKey,
     required void Function(String?)? debugLog,
+    required SshHostKeyCheck hostKey,
   }) {
     if (authType == SshAuthType.password) {
       if (password == null || password.isEmpty) {
@@ -587,6 +615,8 @@ class _BridgeTunnel {
         socket,
         username: username,
         onPasswordRequest: () => password,
+        algorithms: hostKey.algorithms,
+        onVerifyHostKeyBlob: hostKey.verify,
         keepAliveInterval: null,
         printDebug: debugLog,
       );
@@ -599,6 +629,8 @@ class _BridgeTunnel {
       socket,
       username: username,
       identities: SSHKeyPair.fromPem(privateKey),
+      algorithms: hostKey.algorithms,
+      onVerifyHostKeyBlob: hostKey.verify,
       keepAliveInterval: null,
       printDebug: debugLog,
     );
@@ -699,14 +731,24 @@ class _BridgeTunnel {
           throw StateError('Bridge tunnel unavailable');
         }
         _jumpClient = next;
+        hostKeyProblem = null;
         _startHealthTimer();
         _debugLog?.call('Bridge tunnel: reconnected to the jump host');
         return next;
+      } on SshHostKeyProblem catch (problem) {
+        // Nobody can be asked here. Nothing is forwarded, and the next
+        // request for this machine's URL reports the problem.
+        hostKeyProblem = problem;
+        rethrow;
       } finally {
         _redial = null;
       }
     }();
   }
+
+  /// Reconnects to the jump host after its key was refused. Throws if it is
+  /// refused again.
+  Future<void> recheckHostKey() => _replaceJumpClient(_jumpClient);
 
   /// Closes the jump connection but keeps the local port, as when the
   /// network drops.

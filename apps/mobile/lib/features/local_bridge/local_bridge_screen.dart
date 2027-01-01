@@ -595,7 +595,8 @@ class LocalBridgeReadyContent extends StatelessWidget {
           status.version,
           latestBridgeVersion: latestBridgeVersion,
         );
-    // Handled by the session list exactly like a scanned pairing QR code.
+    // Handled by the session list. The URL and key come from the Bridge this
+    // app runs on this device, so no confirmation is asked for.
     final connectLinks = ConnectDeepLinkScope.maybeOf(context);
     final VoidCallback? onConnectHere =
         connectedHere || connectLinks == null || pairing == null
@@ -605,6 +606,7 @@ class LocalBridgeReadyContent extends StatelessWidget {
               serverUrl:
                   'ws://${_loopbackHost(context, status.port)}:${status.port}',
               token: pairing.token,
+              origin: ConnectionParamsOrigin.inApp,
             );
             // The session list takes over from here.
             onClose();

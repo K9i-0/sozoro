@@ -4,11 +4,14 @@ import 'dart:io';
 import 'package:ccpocket/models/machine.dart';
 import 'package:ccpocket/services/machine_manager_service.dart';
 import 'package:ccpocket/services/ssh_bridge_tunnel_service.dart';
+import 'package:ccpocket/services/ssh_host_keys.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+
+import 'helpers/ssh_host_key_fixtures.dart';
 
 void _printSshDebugOnFailure(String? message) {
   if (message != null) {
@@ -141,6 +144,27 @@ void main() {
           sshPassword: password,
         );
 
+        // The jump host's key is not saved yet. A health check cannot ask
+        // anyone, so it stays offline and saves nothing.
+        expect(await manager.checkHealth('m1'), MachineStatus.offline);
+        expect(
+          manager.machinesWithStatus.single.lastError,
+          machineErrorSshHostKeyUnverified,
+        );
+        expect(tunnelService.hasTunnel('m1'), isFalse);
+
+        // Connecting hands the key to the caller; once it is accepted the
+        // tunnel opens.
+        final accepted = <SshHostKeyUnknown>[];
+        await acceptingNewSshHostKeys(
+          manager.sshHostKeys,
+          () => manager.buildWsUrl('m1'),
+          accepted: accepted,
+        );
+        expect(accepted.map((offer) => (offer.host, offer.port)), [
+          (jumpHost, jumpPort),
+        ]);
+
         expect(await manager.checkHealth('m1'), MachineStatus.online);
 
         final wsUrl = await manager.buildWsUrl('m1');
@@ -190,6 +214,25 @@ void main() {
         expect(urls[1], urls[0]);
         final sharedPort = Uri.parse(urls[0]).port;
         expect(manager.findByBridgeEndpoint('127.0.0.1', sharedPort)?.id, 'm1');
+
+        // When the jump connection drops and the server that answers the
+        // reconnect presents another key than the saved one, nothing is
+        // forwarded and the machine says why.
+        await replaceSavedSshHostKey(manager.sshHostKeys, accepted.single);
+        tunnelService.dropJumpConnectionsForTesting();
+        await expectLater(
+          http
+              .get(
+                Uri.parse('${urls[0].replaceFirst('ws://', 'http://')}/health'),
+              )
+              .timeout(const Duration(seconds: 15)),
+          throwsA(anything),
+        );
+        expect(await manager.checkHealth('m1'), MachineStatus.offline);
+        expect(
+          manager.machinesWithStatus.single.lastError,
+          machineErrorSshHostKeyChanged,
+        );
       },
     );
   });

@@ -7,6 +7,7 @@ import '../constants/app_constants.dart';
 import '../models/machine.dart';
 import '../services/bridge_latest_version_service.dart';
 import '../services/machine_manager_service.dart';
+import '../services/ssh_host_keys.dart';
 import '../services/ssh_startup_service.dart';
 
 part 'machine_manager_cubit.freezed.dart';
@@ -218,6 +219,10 @@ class MachineManagerCubit extends Cubit<MachineManagerState> {
     /// Keep the machine as a favorite: the user added it by hand, so it must
     /// not age out of the recent history.
     bool markFavorite = false,
+
+    /// Non-null when the values came from outside the app; see
+    /// [MachineManagerService.recordConnection].
+    Set<SavedMachineChange>? approvedSavedMachineChanges,
   }) async {
     return await _service.recordConnection(
       markFavorite: markFavorite,
@@ -227,6 +232,7 @@ class MachineManagerCubit extends Cubit<MachineManagerState> {
       name: name,
       useSsl: useSsl,
       connectionMode: connectionMode,
+      approvedSavedMachineChanges: approvedSavedMachineChanges,
     );
   }
 
@@ -303,6 +309,9 @@ class MachineManagerCubit extends Cubit<MachineManagerState> {
   }
 
   /// Start Bridge Server on a machine via SSH
+  ///
+  /// Throws [SshHostKeyProblem] when the server's host key was refused, so
+  /// the caller can show it; nothing was sent to that server.
   Future<bool> startBridge(
     String machineId, {
     String? password,
@@ -327,6 +336,7 @@ class MachineManagerCubit extends Cubit<MachineManagerState> {
         password: password,
         promptForPassword: promptForPassword,
       );
+      _throwHostKeyProblem(result);
 
       if (result.success) {
         final status = await _waitForOnline(
@@ -362,10 +372,18 @@ class MachineManagerCubit extends Cubit<MachineManagerState> {
         );
         return false;
       }
+    } on SshHostKeyProblem {
+      emit(state.copyWith(startingMachineId: null));
+      rethrow;
     } catch (e) {
       emit(state.copyWith(startingMachineId: null, error: e.toString()));
       return false;
     }
+  }
+
+  void _throwHostKeyProblem(SshResult result) {
+    final problem = result.hostKeyProblem;
+    if (problem != null) throw problem;
   }
 
   Future<MachineStatus> _waitForOnline(
@@ -397,6 +415,8 @@ class MachineManagerCubit extends Cubit<MachineManagerState> {
   }
 
   /// Stop Bridge Server on a machine via SSH
+  ///
+  /// Throws [SshHostKeyProblem] like [startBridge].
   Future<bool> stopBridge(String machineId, {String? password}) async {
     if (_sshService == null) {
       emit(state.copyWith(error: 'SSH not available on this platform'));
@@ -410,6 +430,7 @@ class MachineManagerCubit extends Cubit<MachineManagerState> {
         machineId,
         password: password,
       );
+      _throwHostKeyProblem(result);
 
       if (result.success) {
         // Wait a moment for the server to stop
@@ -423,6 +444,8 @@ class MachineManagerCubit extends Cubit<MachineManagerState> {
         emit(state.copyWith(error: result.error ?? 'Failed to stop'));
         return false;
       }
+    } on SshHostKeyProblem {
+      rethrow;
     } catch (e) {
       emit(state.copyWith(error: e.toString()));
       return false;
@@ -430,6 +453,8 @@ class MachineManagerCubit extends Cubit<MachineManagerState> {
   }
 
   /// Update Bridge Server on a machine via SSH
+  ///
+  /// Throws [SshHostKeyProblem] like [startBridge].
   Future<bool> updateBridge(
     String machineId, {
     String? password,
@@ -454,6 +479,7 @@ class MachineManagerCubit extends Cubit<MachineManagerState> {
         password: password,
         promptForPassword: promptForPassword,
       );
+      _throwHostKeyProblem(result);
 
       if (result.success) {
         final status = await _waitForOnline(
@@ -501,6 +527,9 @@ class MachineManagerCubit extends Cubit<MachineManagerState> {
         );
         return false;
       }
+    } on SshHostKeyProblem {
+      emit(state.copyWith(updatingMachineId: null));
+      rethrow;
     } catch (e) {
       await _refreshMachineStatusAfterUpdateAttempt(machineId);
       emit(state.copyWith(updatingMachineId: null, error: e.toString()));
@@ -566,6 +595,15 @@ class MachineManagerCubit extends Cubit<MachineManagerState> {
       privateKey: privateKey,
     );
   }
+
+  /// Save an SSH host key the user has just accepted.
+  Future<void> trustSshHostKey(SshHostKeyUnknown offer) =>
+      _service.sshHostKeys.trust(offer);
+
+  /// Remove the SSH host key saved for [host] on [port]; the user is asked
+  /// again on the next connection.
+  Future<void> forgetSshHostKey(String host, int port) =>
+      _service.sshHostKeys.forget(host, port);
 
   /// Get a machine by ID
   Machine? getMachine(String id) => _service.getMachine(id);

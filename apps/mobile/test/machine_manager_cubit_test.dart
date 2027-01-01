@@ -5,12 +5,14 @@ import 'package:ccpocket/models/machine.dart';
 import 'package:ccpocket/providers/machine_manager_cubit.dart';
 import 'package:ccpocket/services/bridge_latest_version_service.dart';
 import 'package:ccpocket/services/machine_manager_service.dart';
+import 'package:ccpocket/services/ssh_host_keys.dart';
 import 'package:ccpocket/services/ssh_startup_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'helpers/bridge_version_test_values.dart';
+import 'helpers/ssh_host_key_fixtures.dart';
 
 /// Minimal mock for MachineManagerService.
 class MockMachineManagerService implements MachineManagerService {
@@ -28,6 +30,9 @@ class MockMachineManagerService implements MachineManagerService {
   List<MachineWithStatus> machineStatuses = [];
 
   final Map<String, Machine> _machines = {};
+
+  @override
+  final sshHostKeys = SshHostKeyVerifier(MemorySecureStorage());
 
   @override
   Stream<List<MachineWithStatus>> get machines => _controller.stream;
@@ -75,6 +80,7 @@ class MockMachineManagerService implements MachineManagerService {
     bool? useSsl,
     BridgeConnectionMode? connectionMode,
     bool markFavorite = false,
+    Set<SavedMachineChange>? approvedSavedMachineChanges,
   }) async {
     calls.add('recordConnection:$host:$port');
     return Machine(
@@ -680,6 +686,77 @@ void main() {
       expect(result, false);
       expect(cubit.state.error, contains('npx is not available'));
       expect(mockService.calls, isNot(contains('checkHealth:m1')));
+    });
+  });
+
+  group('MachineManagerCubit - SSH host keys', () {
+    final serverKey = testEd25519HostKey(1);
+    final unknown = SshHostKeyUnknown(
+      host: 'dev.example.com',
+      port: 22,
+      keyType: 'ssh-ed25519',
+      fingerprint: testFingerprintOf(serverKey),
+      hostKey: serverKey,
+    );
+    final changed = SshHostKeyChanged(
+      host: 'dev.example.com',
+      port: 22,
+      keyType: 'ssh-ed25519',
+      fingerprint: testFingerprintOf(testEd25519HostKey(2)),
+      savedFingerprints: [testFingerprintOf(serverKey)],
+    );
+
+    test('startBridge hands a refused host key to the caller and is no '
+        'longer busy', () async {
+      mockSsh.startResult = SshResult.hostKey(unknown);
+      final cubit = createCubit();
+      addTearDown(cubit.close);
+      await Future.microtask(() {});
+      mockService.calls.clear();
+
+      await expectLater(cubit.startBridge('m1'), throwsA(same(unknown)));
+
+      expect(cubit.state.startingMachineId, isNull);
+      expect(cubit.state.error, isNull);
+      expect(mockService.calls, isNot(contains('checkHealth:m1')));
+    });
+
+    test('stopBridge hands a refused host key to the caller', () async {
+      mockSsh.stopResult = SshResult.hostKey(changed);
+      final cubit = createCubit();
+      addTearDown(cubit.close);
+      await Future.microtask(() {});
+
+      await expectLater(cubit.stopBridge('m1'), throwsA(same(changed)));
+
+      expect(cubit.state.error, isNull);
+    });
+
+    test('updateBridge hands a refused host key to the caller and is no '
+        'longer busy', () async {
+      mockSsh.updateResult = SshResult.hostKey(changed);
+      final cubit = createCubit();
+      addTearDown(cubit.close);
+      await Future.microtask(() {});
+
+      await expectLater(cubit.updateBridge('m1'), throwsA(same(changed)));
+
+      expect(cubit.state.updatingMachineId, isNull);
+      expect(cubit.state.error, isNull);
+    });
+
+    test('saves a host key the user accepted and removes it again', () async {
+      final cubit = createCubit();
+      addTearDown(cubit.close);
+
+      await cubit.trustSshHostKey(unknown);
+      var check = await mockService.sshHostKeys.checkFor('dev.example.com', 22);
+      expect(presentHostKey(check, serverKey), isTrue);
+
+      await cubit.forgetSshHostKey('dev.example.com', 22);
+      check = await mockService.sshHostKeys.checkFor('dev.example.com', 22);
+      expect(presentHostKey(check, serverKey), isFalse);
+      expect(check.problem, isA<SshHostKeyUnknown>());
     });
   });
 

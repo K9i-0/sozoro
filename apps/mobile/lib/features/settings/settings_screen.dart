@@ -11,10 +11,12 @@ import '../../services/app_update_service.dart';
 import '../../services/bridge_service.dart';
 import '../../services/platform_environment_service.dart';
 import '../../services/revenuecat_service.dart';
+import '../../services/ssh_host_keys.dart';
 import '../../utils/platform_helper.dart';
 import '../../widgets/workspace_pane_chrome.dart';
 import '../gallery/gallery_screen.dart';
 import '../local_bridge/state/local_bridge_cubit.dart';
+import '../session_list/widgets/ssh_host_key_dialog.dart';
 import '../session_list/workspace_shell_screen.dart';
 import 'models/settings_catalog.dart';
 import 'state/settings_cubit.dart';
@@ -327,6 +329,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final settingsCubit = context.read<SettingsCubit>();
     final messenger = AppToast.of(context);
     final l = AppLocalizations.of(context);
+    // This page is closed before the update runs; an SSH host key prompt
+    // needs a context that is still there then.
+    final rootContext = Navigator.of(context, rootNavigator: true).context;
 
     String? password;
     if (machine.machine.sshAuthType == SshAuthType.password) {
@@ -360,10 +365,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await context.router.maybePop();
     }
 
-    final success = await cubit.updateBridge(
-      machine.machine.id,
-      password: password,
-    );
+    if (!rootContext.mounted) return;
+    final bool success;
+    try {
+      success = await runWithSshHostKeyApproval(
+        rootContext,
+        trust: cubit.trustSshHostKey,
+        action: () =>
+            cubit.updateBridge(machine.machine.id, password: password),
+      );
+    } on SshHostKeyProblem {
+      // Already shown to the user.
+      messenger.show(l.failedToUpdateServer);
+      return;
+    }
 
     final message = success
         ? l.bridgeUpdateReconnectHint

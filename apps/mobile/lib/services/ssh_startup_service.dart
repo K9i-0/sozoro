@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/machine.dart';
 import 'machine_manager_service.dart';
+import 'ssh_host_keys.dart';
 
 /// Result of an SSH operation
 class SshResult {
@@ -14,13 +15,28 @@ class SshResult {
   final String? output;
   final String? error;
 
-  const SshResult({required this.success, this.output, this.error});
+  /// Set when the connection was refused because of the server's host key.
+  /// Nothing was sent to that server.
+  final SshHostKeyProblem? hostKeyProblem;
+
+  const SshResult({
+    required this.success,
+    this.output,
+    this.error,
+    this.hostKeyProblem,
+  });
 
   factory SshResult.success([String? output]) =>
       SshResult(success: true, output: output);
 
   factory SshResult.failure(String error) =>
       SshResult(success: false, error: error);
+
+  factory SshResult.hostKey(SshHostKeyProblem problem) => SshResult(
+    success: false,
+    error: problem.toString(),
+    hostKeyProblem: problem,
+  );
 }
 
 class SshJumpConfig {
@@ -84,10 +100,31 @@ class DartSshConnectionGateway implements SshConnectionGateway {
   final Duration connectionTimeout;
   final void Function(String?)? debugLog;
 
+  /// Checks the host key of every server this gateway connects to.
+  final SshHostKeyVerifier hostKeys;
+
   const DartSshConnectionGateway({
     required this.connectionTimeout,
+    required this.hostKeys,
     this.debugLog,
   });
+
+  @visibleForTesting
+  SSHClient createClientForTesting(
+    SSHSocket socket, {
+    required String username,
+    required SshAuthType authType,
+    String? password,
+    String? privateKey,
+    required SshHostKeyCheck hostKey,
+  }) => _createClient(
+    socket,
+    username: username,
+    authType: authType,
+    password: password,
+    identities: _validateCredentials(authType, password, privateKey),
+    hostKey: hostKey,
+  );
 
   @override
   Future<SshConnectionHandle> connect({
@@ -100,6 +137,9 @@ class DartSshConnectionGateway implements SshConnectionGateway {
     SshJumpConfig? jump,
   }) async {
     final identities = _validateCredentials(authType, password, privateKey);
+    // Each server is checked under its own name: the target's key is the
+    // target's, also when it is reached through the jump host.
+    final hostKey = await hostKeys.checkFor(host, port);
     if (jump == null) {
       final socket = await SSHSocket.connect(
         host,
@@ -112,10 +152,12 @@ class DartSshConnectionGateway implements SshConnectionGateway {
         authType: authType,
         password: password,
         identities: identities,
+        hostKey: hostKey,
       );
       return SshConnectionHandle(DartSshRemoteClient(client));
     }
 
+    final jumpHostKey = await hostKeys.checkFor(jump.host, jump.port);
     final jumpSocket = await SSHSocket.connect(
       jump.host,
       jump.port,
@@ -126,12 +168,15 @@ class DartSshConnectionGateway implements SshConnectionGateway {
       jump.jumpPassword,
       jump.jumpPrivateKey,
     );
-    final jumpClient = _createClient(
+    // Wait for the jump host's handshake before using it, so a refused host
+    // key is reported as such and not as a failed channel.
+    final jumpClient = await _createReadyClient(
       jumpSocket,
       username: jump.username ?? username,
       authType: jump.authType,
       password: jump.jumpPassword,
       identities: jumpIdentities,
+      hostKey: jumpHostKey,
     );
 
     try {
@@ -143,6 +188,7 @@ class DartSshConnectionGateway implements SshConnectionGateway {
         authType: authType,
         password: password,
         identities: identities,
+        hostKey: hostKey,
       );
       return SshConnectionHandle(
         DartSshRemoteClient(targetClient),
@@ -162,6 +208,7 @@ class DartSshConnectionGateway implements SshConnectionGateway {
     required SshAuthType authType,
     String? password,
     List<SSHKeyPair>? identities,
+    required SshHostKeyCheck hostKey,
   }) async {
     try {
       final targetSocket = await jumpClient
@@ -173,6 +220,7 @@ class DartSshConnectionGateway implements SshConnectionGateway {
         authType: authType,
         password: password,
         identities: identities,
+        hostKey: hostKey,
       );
     } on SSHError {
       final targetSocket = await _openNetcatSocket(
@@ -186,6 +234,7 @@ class DartSshConnectionGateway implements SshConnectionGateway {
         authType: authType,
         password: password,
         identities: identities,
+        hostKey: hostKey,
       );
     }
   }
@@ -205,6 +254,7 @@ class DartSshConnectionGateway implements SshConnectionGateway {
     required SshAuthType authType,
     String? password,
     List<SSHKeyPair>? identities,
+    required SshHostKeyCheck hostKey,
   }) async {
     final client = _createClient(
       socket,
@@ -212,12 +262,17 @@ class DartSshConnectionGateway implements SshConnectionGateway {
       authType: authType,
       password: password,
       identities: identities,
+      hostKey: hostKey,
     );
     try {
       await client.ping().timeout(connectionTimeout);
       return client;
     } catch (_) {
       client.close();
+      // The library reports a refused host key as an aborted authentication;
+      // say what really happened.
+      final problem = hostKey.problem;
+      if (problem != null) throw problem;
       rethrow;
     }
   }
@@ -228,6 +283,7 @@ class DartSshConnectionGateway implements SshConnectionGateway {
     required SshAuthType authType,
     String? password,
     List<SSHKeyPair>? identities,
+    required SshHostKeyCheck hostKey,
   }) {
     if (authType == SshAuthType.password) {
       if (password == null || password.isEmpty) {
@@ -237,6 +293,8 @@ class DartSshConnectionGateway implements SshConnectionGateway {
         socket,
         username: username,
         onPasswordRequest: () => password,
+        algorithms: hostKey.algorithms,
+        onVerifyHostKeyBlob: hostKey.verify,
         printDebug: debugLog,
       );
     }
@@ -245,6 +303,8 @@ class DartSshConnectionGateway implements SshConnectionGateway {
       socket,
       username: username,
       identities: identities!,
+      algorithms: hostKey.algorithms,
+      onVerifyHostKeyBlob: hostKey.verify,
       printDebug: debugLog,
     );
   }
@@ -586,8 +646,9 @@ ${_startCommand.trim()}
     SshConnectionGateway? connectionGateway,
   }) : _connectionGateway =
            connectionGateway ??
-           const DartSshConnectionGateway(
+           DartSshConnectionGateway(
              connectionTimeout: _connectionTimeout,
+             hostKeys: _machineManager.sshHostKeys,
            );
 
   /// Start Bridge Server on a remote machine.
@@ -714,6 +775,8 @@ ${_startCommand.trim()}
       } finally {
         connection.close();
       }
+    } on SshHostKeyProblem catch (problem) {
+      return SshResult.hostKey(problem);
     } on SSHAuthFailError {
       return SshResult.failure('Authentication failed');
     } on SSHAuthAbortError {
@@ -784,6 +847,8 @@ ${_startCommand.trim()}
       } finally {
         connection.close();
       }
+    } on SshHostKeyProblem catch (problem) {
+      return SshResult.hostKey(problem);
     } on SSHAuthFailError {
       return SshResult.failure('Authentication failed');
     } on SSHAuthAbortError {
@@ -882,6 +947,8 @@ ${_startCommand.trim()}
       } finally {
         connection.close();
       }
+    } on SshHostKeyProblem catch (problem) {
+      return SshResult.hostKey(problem);
     } on SSHAuthFailError {
       return SshResult.failure('Authentication failed');
     } on SSHAuthAbortError {

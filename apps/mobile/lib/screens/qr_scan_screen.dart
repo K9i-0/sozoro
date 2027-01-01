@@ -76,7 +76,10 @@ class _QrScanScreenState extends State<QrScanScreen>
       final value = barcode.rawValue;
       if (value == null) continue;
 
-      final params = ConnectionUrlParser.parse(value);
+      final params = ConnectionUrlParser.parse(
+        value,
+        origin: ConnectionParamsOrigin.qrCode,
+      );
       if (params != null) {
         _hasPopped = true;
         context.router.maybePop(params);

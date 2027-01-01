@@ -2,8 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:ccpocket/models/machine.dart';
+import 'package:ccpocket/services/ssh_host_keys.dart';
 import 'package:ccpocket/services/ssh_startup_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'helpers/ssh_host_key_fixtures.dart';
 
 void _printSshDebugOnFailure(String? message) {
   if (message != null) {
@@ -30,8 +33,10 @@ void main() {
           Platform.environment['CCPOCKET_SSH_USERNAME'] ?? 'ccpocket';
       final password =
           Platform.environment['CCPOCKET_SSH_PASSWORD'] ?? 'ccpocket';
-      const gateway = DartSshConnectionGateway(
-        connectionTimeout: Duration(seconds: 5),
+      final hostKeys = SshHostKeyVerifier(MemorySecureStorage());
+      final gateway = DartSshConnectionGateway(
+        connectionTimeout: const Duration(seconds: 5),
+        hostKeys: hostKeys,
         debugLog: _printSshDebugOnFailure,
       );
 
@@ -46,7 +51,7 @@ void main() {
         throwsA(anything),
       );
 
-      final connection = await gateway.connect(
+      Future<SshConnectionHandle> connectThroughJump() => gateway.connect(
         host: targetHost,
         port: targetPort,
         username: username,
@@ -60,6 +65,20 @@ void main() {
         ),
       );
 
+      // No host key is saved yet: the jump host is refused first and the
+      // target after it, each under its own name. The connection only goes
+      // through once both keys have been accepted.
+      final accepted = <SshHostKeyUnknown>[];
+      final connection = await acceptingNewSshHostKeys(
+        hostKeys,
+        connectThroughJump,
+        accepted: accepted,
+      );
+      expect(accepted.map((offer) => (offer.host, offer.port)), [
+        (jumpHost, jumpPort),
+        (targetHost, targetPort),
+      ]);
+
       try {
         final output = utf8.decode(
           await connection.client.run('echo "Connection successful"'),
@@ -68,6 +87,16 @@ void main() {
       } finally {
         connection.close();
       }
+
+      // With both keys saved, connecting again needs no confirmation.
+      (await connectThroughJump()).close();
+
+      // A jump host that presents another key than the saved one is refused.
+      await expectHostKeyChangeRefused(
+        hostKeys,
+        accepted.first,
+        connectThroughJump,
+      );
     });
   });
 }

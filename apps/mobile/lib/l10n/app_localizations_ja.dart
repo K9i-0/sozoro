@@ -632,6 +632,114 @@ class AppLocalizationsJa extends AppLocalizations {
   String get machineAutomaticWsApiKeyWarningConnect => 'WSで接続';
 
   @override
+  String get externalConnectTitle => 'この Mac / PC に接続しますか？';
+
+  @override
+  String get externalConnectFromLink =>
+      'Sozoro の外で開かれたリンクが、下記のアドレスへの接続を求めています。自分で開いたリンクで、入手元を信頼できる場合のみ続けてください。';
+
+  @override
+  String get externalConnectTransportPlain => 'WS（暗号化なし）';
+
+  @override
+  String get externalConnectIncludesApiKey =>
+      'リンクには API キーが含まれており、この Mac / PC 用に保存されます。';
+
+  @override
+  String get externalConnectConsequence =>
+      '現在の接続を終了して、こちらに接続します。この Mac / PC は一覧に保存され、今後自動的に再接続する接続先になります。';
+
+  @override
+  String externalConnectSavedMachine(String name) {
+    return '保存済みの Mac / PC「$name」です。';
+  }
+
+  @override
+  String externalConnectKeepsTransport(String name) {
+    return 'リンクは暗号化されていない接続（WS）を求めています。「$name」に保存されている接続設定をそのまま使います。';
+  }
+
+  @override
+  String externalConnectKeepsApiKey(String name) {
+    return 'リンクの API キーは「$name」に保存されているものと異なります。保存済みのキーをそのまま使います。';
+  }
+
+  @override
+  String get externalConnectRepairHint =>
+      'リンクのキーを使うには、Sozoro 内のスキャナーで接続用の QR コードを読み取るか、保存済みの Mac / PC を編集してください。';
+
+  @override
+  String get externalConnectReplaceKey => '保存済みのキーを置き換える';
+
+  @override
+  String get externalConnectReplaceKeyTitle => '保存済みの API キーを置き換えますか？';
+
+  @override
+  String externalConnectReplaceKeyBody(String name) {
+    return '「$name」に保存されている API キーを、リンクに含まれるキーで置き換えます。その Mac / PC でキーを変更した場合のみ実行してください。';
+  }
+
+  @override
+  String get machineErrorSshHostKeyUnverified => 'SSH ホスト鍵が未確認です。接続して確認してください';
+
+  @override
+  String get machineErrorSshHostKeyChanged => 'SSH ホスト鍵が変わりました。接続をブロックしました';
+
+  @override
+  String get sshHostKeyUnknownTitle => 'SSH サーバーの確認';
+
+  @override
+  String sshHostKeyUnknownBody(String host) {
+    return '$host に SSH で接続するのは初めてです。続ける前に、このフィンガープリントがサーバーのものと一致するか確認してください。パスワードや鍵はまだ送信していません。';
+  }
+
+  @override
+  String get sshHostKeyTypeLabel => '鍵の種類';
+
+  @override
+  String get sshHostKeyFingerprintLabel => 'フィンガープリント';
+
+  @override
+  String get sshHostKeyCompareHint => 'サーバー側で次のコマンドを実行すると照合できます:';
+
+  @override
+  String get sshHostKeyTrust => '信頼して続ける';
+
+  @override
+  String get sshHostKeyChangedTitle => 'SSH ホスト鍵が変わりました';
+
+  @override
+  String sshHostKeyChangedBody(String host) {
+    return '$host が、保存済みのものと異なる鍵を提示しました。通信が傍受されているか、サーバーが再インストールされた可能性があります。このサーバーには何も送信していません。';
+  }
+
+  @override
+  String get sshHostKeySavedLabel => '保存済みのフィンガープリント';
+
+  @override
+  String get sshHostKeyPresentedLabel => '提示されたフィンガープリント';
+
+  @override
+  String get sshHostKeyChangedHint =>
+      'サーバーの鍵を入れ替えたことが確かな場合は、この Mac / PC の SSH 設定で保存済みのホスト鍵を削除してから、もう一度接続してください。';
+
+  @override
+  String sshHostKeyRemove(String host) {
+    return '$host の保存済みホスト鍵を削除';
+  }
+
+  @override
+  String get sshHostKeyRemoveTitle => '保存済みのホスト鍵を削除しますか？';
+
+  @override
+  String sshHostKeyRemoveBody(String host) {
+    return '$host の保存済みの鍵を削除します。次回の接続時に、サーバーの確認をもう一度求めます。';
+  }
+
+  @override
+  String get sshHostKeyRemoved => '保存済みのホスト鍵を削除しました';
+
+  @override
   String get machineEditSshConfiguration => 'SSH 設定';
 
   @override
@@ -4642,7 +4750,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get localBridgePairingBody => 'スマホのSozoroでQRコードを読み取ると接続できます。';
 
   @override
-  String get localBridgePairingSensitive => 'QRコードにはAPIキーが含まれます。画面共有に注意してください。';
+  String get localBridgePairingSensitive =>
+      'QRコードとリンクには接続先だけが含まれます。APIキーは求められたときに別途入力してください。';
 
   @override
   String get localBridgePairingNoAddress =>

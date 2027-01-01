@@ -15,11 +15,15 @@ const _link =
 void main() {
   late List<String> checked;
   late List<(String, String?)> connected;
+
+  /// The `pasted` flag of each [connected] entry.
+  late List<bool> handedOverAsPasted;
   late bool advancedOpened;
 
   setUp(() {
     checked = [];
     connected = [];
+    handedOverAsPasted = [];
     advancedOpened = false;
   });
 
@@ -49,8 +53,10 @@ void main() {
                         checked.add(target);
                         return check;
                       },
-                  onConnect: (target, apiKey) =>
-                      connected.add((target, apiKey)),
+                  onConnect: (target, apiKey, {required pasted}) {
+                    connected.add((target, apiKey));
+                    handedOverAsPasted.add(pasted);
+                  },
                   onOpenAdvanced: () => advancedOpened = true,
                 ),
               ),
@@ -72,18 +78,27 @@ void main() {
   final summary = find.byKey(const ValueKey('quick_connect_hidden_summary'));
   final error = find.byKey(const ValueKey('quick_connect_error'));
 
+  /// Types [text] key by key. `enterText` sets the whole text at once, which
+  /// is what a paste looks like to the sheet.
+  Future<void> typeText(WidgetTester tester, String text) async {
+    for (var end = 1; end <= text.length; end++) {
+      await tester.enterText(input, text.substring(0, end));
+    }
+  }
+
   testWidgets('typed address connects without asking for a name or key', (
     tester,
   ) async {
     await openSheet(tester);
     expect(keyInput, findsNothing);
 
-    await tester.enterText(input, 'studio.local');
+    await typeText(tester, 'studio.local');
     await tester.testTextInput.receiveAction(TextInputAction.go);
     await tester.pumpAndSettle();
 
     expect(checked, ['studio.local']);
     expect(connected, [('studio.local', null)]);
+    expect(handedOverAsPasted, [false]);
     expect(sheet, findsNothing);
   });
 
@@ -103,6 +118,51 @@ void main() {
     await tester.tap(submit);
     await tester.pumpAndSettle();
     expect(connected, [('ws://192.168.1.5:8765', _secret)]);
+    // Handed over as pasted, without a request to the address.
+    expect(handedOverAsPasted, [true]);
+    expect(checked, isEmpty);
+  });
+
+  testWidgets('an address pasted into the field is handed over unchecked', (
+    tester,
+  ) async {
+    await openSheet(tester);
+    await tester.enterText(input, 'ws://10.0.0.2:8765');
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    expect(connected, [('ws://10.0.0.2:8765', null)]);
+    expect(handedOverAsPasted, [true]);
+    expect(checked, isEmpty);
+    expect(sheet, findsNothing);
+  });
+
+  testWidgets('pasted text stays pasted while it is edited, and typing '
+      'starts over once the field is emptied', (tester) async {
+    await openSheet(tester);
+    await tester.enterText(input, '10.0.0.2:876');
+    await tester.enterText(input, '10.0.0.2:8765');
+    await tester.enterText(input, '');
+    await typeText(tester, 'studio.locall');
+    // Deleting is not pasting, however much is removed.
+    await tester.enterText(input, 'studio');
+    await typeText(tester, 'studio.local');
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    expect(connected, [('studio.local', null)]);
+    expect(handedOverAsPasted, [false]);
+    expect(checked, ['studio.local']);
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(input, '10.0.0.2:876');
+    await tester.enterText(input, '10.0.0.2:8765');
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(connected.last, ('10.0.0.2:8765', null));
+    expect(handedOverAsPasted.last, isTrue);
+    expect(checked, ['studio.local']);
   });
 
   testWidgets('a link pasted over longer text is hidden', (tester) async {
@@ -150,22 +210,31 @@ void main() {
     expect(find.textContaining(_secret), findsNothing);
   });
 
-  testWidgets('paste button connects right away and never shows the key', (
-    tester,
-  ) async {
-    final gate = Completer<QuickConnectCheck>();
-    await openSheet(tester, clipboard: _link, onCheck: (_) => gate.future);
+  testWidgets('paste button hands the link over right away, unchecked, and '
+      'never shows the key', (tester) async {
+    await openSheet(tester, clipboard: _link);
     await tester.tap(paste);
     await tester.pump();
-
-    // Still checking: the summary is on screen, the key is not.
-    expect(summary, findsOneWidget);
     expect(find.textContaining(_secret), findsNothing);
-    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
-
-    gate.complete(const QuickConnectCheck(reachable: true, authRequired: true));
     await tester.pumpAndSettle();
+
     expect(connected, [('ws://192.168.1.5:8765', _secret)]);
+    expect(handedOverAsPasted, [true]);
+    expect(checked, isEmpty);
+    expect(sheet, findsNothing);
+    expect(find.textContaining(_secret), findsNothing);
+  });
+
+  testWidgets('paste button hands a bare address over unchecked too', (
+    tester,
+  ) async {
+    await openSheet(tester, clipboard: ' studio.local:8765 ');
+    await tester.tap(paste);
+    await tester.pumpAndSettle();
+
+    expect(connected, [('studio.local:8765', null)]);
+    expect(handedOverAsPasted, [true]);
+    expect(checked, isEmpty);
     expect(sheet, findsNothing);
   });
 
@@ -197,7 +266,7 @@ void main() {
       tester,
       check: const QuickConnectCheck(reachable: true, authRequired: true),
     );
-    await tester.enterText(input, '10.0.0.2:8765');
+    await typeText(tester, '10.0.0.2:8765');
     await tester.tap(submit);
     await tester.pumpAndSettle();
 
@@ -209,18 +278,20 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.go);
     await tester.pumpAndSettle();
     expect(connected, [('10.0.0.2:8765', _secret)]);
+    expect(handedOverAsPasted, [false]);
   });
 
-  testWidgets('unreachable target stays open with an error', (tester) async {
+  testWidgets('unreachable typed target stays open with an error', (
+    tester,
+  ) async {
     await openSheet(tester, check: const QuickConnectCheck(reachable: false));
-    await tester.enterText(input, _link);
-    await tester.pumpAndSettle();
+    await typeText(tester, '192.168.1.5:8765');
     await tester.tap(submit);
     await tester.pumpAndSettle();
 
     expect(sheet, findsOneWidget);
+    expect(error, findsOneWidget);
     expect(find.textContaining('192.168.1.5:8765'), findsWidgets);
-    expect(find.textContaining(_secret), findsNothing);
     expect(connected, isEmpty);
   });
 
@@ -228,7 +299,7 @@ void main() {
     tester,
   ) async {
     await openSheet(tester);
-    await tester.enterText(input, 'not a target');
+    await typeText(tester, 'not a target');
     await tester.tap(submit);
     await tester.pumpAndSettle();
 
@@ -239,7 +310,7 @@ void main() {
   testWidgets('closing while checking does not connect', (tester) async {
     final gate = Completer<QuickConnectCheck>();
     await openSheet(tester, onCheck: (_) => gate.future);
-    await tester.enterText(input, 'studio.local');
+    await typeText(tester, 'studio.local');
     await tester.tap(submit);
     await tester.pump();
     await tester.tap(find.byIcon(Icons.close));

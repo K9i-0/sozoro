@@ -290,5 +290,36 @@ void main() {
         expect(result!.serverUrl, 'ws://192.168.1.1:8765');
       });
     });
+
+    group('origin', () {
+      const inputs = [
+        'sozoro://connect?url=ws://192.168.1.1:8765&token=abc',
+        'ccpocket://connect?url=wss://example.com:8765',
+        'ws://192.168.1.1:8765',
+        '192.168.1.1:8765',
+        '[::1]:8765',
+      ];
+
+      test('is the least trusted one unless the caller names another', () {
+        for (final input in inputs) {
+          final result = ConnectionUrlParser.parse(input) as ConnectionParams;
+          expect(result.origin, ConnectionParamsOrigin.deepLink, reason: input);
+        }
+        expect(
+          ConnectionParams(serverUrl: 'ws://192.168.1.1:8765').origin,
+          ConnectionParamsOrigin.deepLink,
+        );
+      });
+
+      test('is the one the caller names', () {
+        for (final input in inputs) {
+          final result = ConnectionUrlParser.parse(
+            input,
+            origin: ConnectionParamsOrigin.qrCode,
+          ) as ConnectionParams;
+          expect(result.origin, ConnectionParamsOrigin.qrCode, reason: input);
+        }
+      });
+    });
   });
 }

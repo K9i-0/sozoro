@@ -267,6 +267,146 @@ void main() {
     expect(stored.useSsl, isFalse);
     expect(stored.hasResolvedTransport, isTrue);
   });
+
+  group('recordConnection with values from outside the app', () {
+    const host = 'bridge.example.com';
+    const port = 8765;
+
+    setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+    /// A manager with one machine saved as secure-only with a stored key.
+    Future<(MachineManagerService, Machine)> secureMachine() async {
+      final manager = MachineManagerService(
+        await SharedPreferences.getInstance(),
+        const FlutterSecureStorage(),
+        endpointProbe: _StaticProbe(
+          const BridgeEndpointProbeResult.unreachable(),
+        ),
+      );
+      addTearDown(manager.dispose);
+      final saved = await manager.recordConnection(
+        host: host,
+        port: port,
+        apiKey: 'stored-key',
+        useSsl: true,
+        connectionMode: BridgeConnectionMode.secureOnly,
+      );
+      return (manager, saved);
+    }
+
+    test('refuses a transport downgrade and a key replacement that were '
+        'not approved, and writes nothing', () async {
+      final (manager, saved) = await secureMachine();
+
+      await expectLater(
+        manager.recordConnection(
+          host: host,
+          port: port,
+          apiKey: 'link-key',
+          useSsl: false,
+          connectionMode: BridgeConnectionMode.standardOnly,
+          approvedSavedMachineChanges: const {},
+        ),
+        throwsA(
+          isA<SavedMachineChangeRefused>().having(
+            (refused) => refused.changes,
+            'changes',
+            {
+              SavedMachineChange.transportDowngrade,
+              SavedMachineChange.apiKeyReplacement,
+            },
+          ),
+        ),
+      );
+
+      expect(manager.getMachine(saved.id), saved);
+      expect(await manager.getApiKey(saved.id), 'stored-key');
+    });
+
+    test('an approved key replacement does not approve a downgrade', () async {
+      final (manager, saved) = await secureMachine();
+      const approved = {SavedMachineChange.apiKeyReplacement};
+
+      await expectLater(
+        manager.recordConnection(
+          host: host,
+          port: port,
+          apiKey: 'link-key',
+          useSsl: false,
+          connectionMode: BridgeConnectionMode.standardOnly,
+          approvedSavedMachineChanges: approved,
+        ),
+        throwsA(isA<SavedMachineChangeRefused>()),
+      );
+      expect(await manager.getApiKey(saved.id), 'stored-key');
+
+      await manager.recordConnection(
+        host: host,
+        port: port,
+        apiKey: 'link-key',
+        approvedSavedMachineChanges: approved,
+      );
+      final stored = manager.getMachine(saved.id)!;
+      expect(stored.useSsl, isTrue);
+      expect(stored.connectionMode, BridgeConnectionMode.secureOnly);
+      expect(await manager.getApiKey(saved.id), 'link-key');
+    });
+
+    test('accepts a stricter transport, a first key and a new host', () async {
+      final manager = MachineManagerService(
+        await SharedPreferences.getInstance(),
+        const FlutterSecureStorage(),
+      );
+      addTearDown(manager.dispose);
+      final saved = await manager.recordConnection(
+        host: host,
+        port: port,
+        useSsl: false,
+        connectionMode: BridgeConnectionMode.standardOnly,
+      );
+
+      await manager.recordConnection(
+        host: host,
+        port: port,
+        apiKey: 'first-key',
+        useSsl: true,
+        connectionMode: BridgeConnectionMode.secureOnly,
+        approvedSavedMachineChanges: const {},
+      );
+      final stored = manager.getMachine(saved.id)!;
+      expect(stored.useSsl, isTrue);
+      expect(stored.connectionMode, BridgeConnectionMode.secureOnly);
+      expect(await manager.getApiKey(saved.id), 'first-key');
+
+      final added = await manager.recordConnection(
+        host: 'new.example.com',
+        port: port,
+        apiKey: 'new-key',
+        useSsl: false,
+        connectionMode: BridgeConnectionMode.standardOnly,
+        approvedSavedMachineChanges: const {},
+      );
+      expect(manager.currentMachines, hasLength(2));
+      expect(await manager.getApiKey(added.id), 'new-key');
+    });
+
+    test('values from the app itself are recorded as before', () async {
+      final (manager, saved) = await secureMachine();
+
+      await manager.recordConnection(
+        host: host,
+        port: port,
+        apiKey: 'typed-key',
+        useSsl: false,
+        connectionMode: BridgeConnectionMode.standardOnly,
+      );
+
+      final stored = manager.getMachine(saved.id)!;
+      expect(stored.useSsl, isFalse);
+      expect(stored.connectionMode, BridgeConnectionMode.standardOnly);
+      expect(await manager.getApiKey(saved.id), 'typed-key');
+    });
+  });
 }
 
 class _StaticProbe extends BridgeEndpointProbe {

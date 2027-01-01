@@ -43,6 +43,47 @@ bool shouldConfirmAutomaticWsWithApiKey({
     !usesEncryptedTunnel &&
     apiKey?.trim().isNotEmpty == true;
 
+/// What connection values that came from outside the app (a link, a QR code,
+/// the clipboard) would weaken or replace on a machine the user already
+/// saved.
+enum SavedMachineChange {
+  /// A less strict transport: secure to standard, or a mode that no longer
+  /// prefers or requires TLS.
+  transportDowngrade,
+
+  /// A stored API key replaced by a different one.
+  apiKeyReplacement,
+}
+
+/// Returns the changes that recording [useSsl], [connectionMode] and [apiKey]
+/// for [saved] would make. Null leaves the saved value as it is.
+///
+/// A stricter transport and a key for a machine that has none are not
+/// changes in this sense.
+Set<SavedMachineChange> savedMachineChangesFor({
+  required Machine saved,
+  required String? storedApiKey,
+  required bool? useSsl,
+  required BridgeConnectionMode? connectionMode,
+  required String? apiKey,
+}) {
+  int strictness(BridgeConnectionMode mode) => switch (mode) {
+    BridgeConnectionMode.standardOnly => 0,
+    BridgeConnectionMode.automatic => 1,
+    BridgeConnectionMode.secureOnly => 2,
+  };
+  final offered = apiKey?.trim() ?? '';
+  final stored = storedApiKey?.trim() ?? '';
+  return {
+    if ((saved.useSsl && useSsl == false) ||
+        (connectionMode != null &&
+            strictness(connectionMode) < strictness(saved.connectionMode)))
+      SavedMachineChange.transportDowngrade,
+    if (offered.isNotEmpty && stored.isNotEmpty && offered != stored)
+      SavedMachineChange.apiKeyReplacement,
+  };
+}
+
 /// Probes the public, unauthenticated Bridge health endpoint.
 ///
 /// Automatic mode probes both transports and always prefers HTTPS when both

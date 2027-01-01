@@ -2,11 +2,39 @@ import '../models/messages.dart' show Provider;
 
 sealed class DeepLinkParams {}
 
+/// Where connection parameters came from.
+///
+/// Only [inApp] is produced by the app itself. Everything else is input from
+/// outside the app and must be confirmed by the user before it is acted on.
+enum ConnectionParamsOrigin {
+  /// `sozoro://connect` / `ccpocket://connect` opened by the OS. Any web page
+  /// or app can send one.
+  deepLink,
+
+  /// A QR code scanned with the in-app scanner.
+  qrCode,
+
+  /// Clipboard text the user asked to connect from.
+  clipboard,
+
+  /// Built by the app for a Bridge it manages on this device.
+  inApp,
+}
+
 class ConnectionParams extends DeepLinkParams {
   final String serverUrl;
   final String? token;
 
-  ConnectionParams({required this.serverUrl, this.token});
+  /// Defaults to the least trusted origin, so a producer that does not say
+  /// where its parameters came from gets the confirmation instead of
+  /// skipping it.
+  final ConnectionParamsOrigin origin;
+
+  ConnectionParams({
+    required this.serverUrl,
+    this.token,
+    this.origin = ConnectionParamsOrigin.deepLink,
+  });
 }
 
 class SessionLinkParams extends DeepLinkParams {
@@ -26,7 +54,12 @@ class ConnectionUrlParser {
   ///   → [SessionLinkParams]
   /// - `ws://IP:PORT` or `wss://IP:PORT` → [ConnectionParams]
   /// - `IP:PORT` (treated as ws://) → [ConnectionParams]
-  static DeepLinkParams? parse(String rawUrl) {
+  ///
+  /// [origin] is recorded on a returned [ConnectionParams].
+  static DeepLinkParams? parse(
+    String rawUrl, {
+    ConnectionParamsOrigin origin = ConnectionParamsOrigin.deepLink,
+  }) {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty) return null;
 
@@ -56,6 +89,7 @@ class ConnectionUrlParser {
         return ConnectionParams(
           serverUrl: url,
           token: (token != null && token.isNotEmpty) ? token : null,
+          origin: origin,
         );
       }
 
@@ -65,7 +99,7 @@ class ConnectionUrlParser {
     // Direct ws:// or wss://
     if (trimmed.startsWith('ws://') || trimmed.startsWith('wss://')) {
       return _isValidWebSocketUrl(trimmed)
-          ? ConnectionParams(serverUrl: trimmed)
+          ? ConnectionParams(serverUrl: trimmed, origin: origin)
           : null;
     }
 
@@ -73,7 +107,7 @@ class ConnectionUrlParser {
     final hostPortPattern = RegExp(r'^[\w.\-]+:\d+$');
     final bracketedIpv6PortPattern = RegExp(r'^\[[^\]]*:[^\]]*\]:\d+$');
     if (hostPortPattern.hasMatch(trimmed)) {
-      return ConnectionParams(serverUrl: 'ws://$trimmed');
+      return ConnectionParams(serverUrl: 'ws://$trimmed', origin: origin);
     }
     if (bracketedIpv6PortPattern.hasMatch(trimmed)) {
       try {
@@ -82,7 +116,7 @@ class ConnectionUrlParser {
             uri.hasPort &&
             uri.port > 0 &&
             uri.port <= 65535) {
-          return ConnectionParams(serverUrl: 'ws://$trimmed');
+          return ConnectionParams(serverUrl: 'ws://$trimmed', origin: origin);
         }
       } on FormatException {
         return null;

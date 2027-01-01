@@ -2,10 +2,13 @@ import 'package:ccpocket/features/session_list/widgets/machine_edit_sheet.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
 import 'package:ccpocket/models/machine.dart';
+import 'package:ccpocket/services/ssh_host_keys.dart';
 import 'package:ccpocket/services/ssh_startup_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'helpers/ssh_host_key_fixtures.dart';
 
 class _TestConnectionCall {
   final String host;
@@ -42,6 +45,9 @@ void main() {
     WidgetTester tester, {
     Machine? machine,
     void Function(_TestConnectionCall call)? onTestConnectionCall,
+    SshResult Function()? testConnectionResult,
+    Future<void> Function(SshHostKeyUnknown offer)? onTrustSshHostKey,
+    Future<void> Function(String host, int port)? onRemoveSshHostKey,
     String? existingSshPassword,
     String? existingSshPrivateKey,
     String? existingSshJumpPassword,
@@ -114,8 +120,10 @@ void main() {
                         jumpPrivateKey: jumpPrivateKey,
                       ),
                     );
-                    return SshResult.success();
+                    return testConnectionResult?.call() ?? SshResult.success();
                   },
+              onTrustSshHostKey: onTrustSshHostKey ?? (_) async {},
+              onRemoveSshHostKey: onRemoveSshHostKey ?? (_, _) async {},
             );
 
             final body = keyboardInset == 0
@@ -840,6 +848,208 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(savedSshPrivateKey, 'replacement-private-key');
+    });
+  });
+
+  group('MachineEditSheet SSH host keys', () {
+    const machine = Machine(
+      id: 'm-host-key',
+      host: 'target.internal',
+      sshEnabled: true,
+      sshUsername: 'target-user',
+      sshJumpHost: 'jump.example.com',
+      sshJumpPort: 2222,
+    );
+    final jumpKey = testEd25519HostKey(1);
+    final jumpOffer = SshHostKeyUnknown(
+      host: 'jump.example.com',
+      port: 2222,
+      keyType: 'ssh-ed25519',
+      fingerprint: testFingerprintOf(jumpKey),
+      hostKey: jumpKey,
+    );
+
+    /// The spinner of a running test never settles, so step through the
+    /// dialog transitions instead.
+    Future<void> pumpDialog(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    Future<void> noSave({
+      required Machine machine,
+      String? apiKey,
+      String? sshPassword,
+      String? sshPrivateKey,
+      String? sshJumpPassword,
+      String? sshJumpPrivateKey,
+    }) async {}
+
+    testWidgets('Test Connection shows a new host key, saves it once the '
+        'user accepts it, and tests again', (tester) async {
+      final trusted = <SshHostKeyUnknown>[];
+      var tests = 0;
+
+      await pumpSheet(
+        tester,
+        machine: machine,
+        existingSshPassword: 'target-pw',
+        testConnectionResult: () {
+          tests++;
+          return trusted.isEmpty
+              ? SshResult.hostKey(jumpOffer)
+              : SshResult.success();
+        },
+        onTrustSshHostKey: (offer) async => trusted.add(offer),
+        onSave: noSave,
+      );
+
+      await tester.tap(find.text('Test Connection'));
+      await pumpDialog(tester);
+
+      expect(find.text('Verify this SSH server'), findsOneWidget);
+      expect(
+        find.textContaining('not connected to jump.example.com:2222'),
+        findsOneWidget,
+      );
+      expect(find.text('ssh-ed25519'), findsOneWidget);
+      expect(find.text(testFingerprintOf(jumpKey)), findsOneWidget);
+      expect(trusted, isEmpty);
+      expect(tests, 1);
+
+      await tester.tap(find.byKey(const ValueKey('ssh_host_key_trust_button')));
+      await pumpDialog(tester);
+
+      expect(trusted, [same(jumpOffer)]);
+      expect(tests, 2);
+      expect(find.text('Connection successful!'), findsOneWidget);
+    });
+
+    testWidgets('Test Connection saves nothing when the user does not accept '
+        'the host key', (tester) async {
+      final trusted = <SshHostKeyUnknown>[];
+      var tests = 0;
+
+      await pumpSheet(
+        tester,
+        machine: machine,
+        existingSshPassword: 'target-pw',
+        testConnectionResult: () {
+          tests++;
+          return SshResult.hostKey(jumpOffer);
+        },
+        onTrustSshHostKey: (offer) async => trusted.add(offer),
+        onSave: noSave,
+      );
+
+      await tester.tap(find.text('Test Connection'));
+      await pumpDialog(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('ssh_host_key_cancel_button')),
+      );
+      await pumpDialog(tester);
+
+      expect(trusted, isEmpty);
+      expect(tests, 1);
+      expect(
+        find.text('SSH host key not confirmed. Connect to verify it.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Test Connection cannot accept a changed host key', (
+      tester,
+    ) async {
+      final trusted = <SshHostKeyUnknown>[];
+      final presented = testEd25519HostKey(2);
+
+      await pumpSheet(
+        tester,
+        machine: machine,
+        existingSshPassword: 'target-pw',
+        testConnectionResult: () => SshResult.hostKey(
+          SshHostKeyChanged(
+            host: 'jump.example.com',
+            port: 2222,
+            keyType: 'ssh-ed25519',
+            fingerprint: testFingerprintOf(presented),
+            savedFingerprints: [testFingerprintOf(jumpKey)],
+          ),
+        ),
+        onTrustSshHostKey: (offer) async => trusted.add(offer),
+        onSave: noSave,
+      );
+
+      await tester.tap(find.text('Test Connection'));
+      await pumpDialog(tester);
+
+      expect(find.text('SSH host key changed'), findsOneWidget);
+      expect(find.text(testFingerprintOf(jumpKey)), findsOneWidget);
+      expect(
+        find.text('ssh-ed25519 ${testFingerprintOf(presented)}'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('ssh_host_key_trust_button')),
+        findsNothing,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('ssh_host_key_changed_close_button')),
+      );
+      await pumpDialog(tester);
+
+      expect(trusted, isEmpty);
+      expect(
+        find.text('SSH host key changed. Connection blocked.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('removes a saved host key only after confirmation', (
+      tester,
+    ) async {
+      final removed = <String>[];
+
+      await pumpSheet(
+        tester,
+        machine: machine,
+        existingSshPassword: 'target-pw',
+        onRemoveSshHostKey: (host, port) async => removed.add('$host:$port'),
+        onSave: noSave,
+      );
+
+      final jumpButton = find.byKey(
+        const ValueKey('ssh_jump_host_key_remove_button'),
+      );
+      await tester.scrollUntilVisible(
+        jumpButton,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.text('Remove saved host key for target.internal:22'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Remove saved host key for jump.example.com:2222'),
+        findsOneWidget,
+      );
+
+      await tester.tap(jumpButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Remove saved host key?'), findsOneWidget);
+      await tester.tap(find.text('Cancel').last);
+      await tester.pumpAndSettle();
+      expect(removed, isEmpty);
+
+      await tester.tap(jumpButton);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('ssh_host_key_remove_confirm_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(removed, ['jump.example.com:2222']);
     });
   });
 }

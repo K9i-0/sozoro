@@ -42,6 +42,12 @@ class MachineCard extends StatelessWidget {
   Machine get machine => machineWithStatus.machine;
   MachineStatus get status => machineWithStatus.status;
 
+  /// A machine whose SSH jump host key is not confirmed yet is reached by
+  /// connecting: the connect flow shows the key and asks.
+  bool get _canConnect =>
+      status == MachineStatus.online ||
+      machineWithStatus.lastError == machineErrorSshHostKeyUnverified;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -74,8 +80,8 @@ class MachineCard extends StatelessWidget {
             ? colorScheme.primaryContainer.withValues(alpha: 0.15)
             : null,
         child: InkWell(
-          onTap: status == MachineStatus.online ? onConnect : null,
-          mouseCursor: status == MachineStatus.online
+          onTap: _canConnect ? onConnect : null,
+          mouseCursor: _canConnect
               ? SystemMouseCursors.click
               : SystemMouseCursors.basic,
           borderRadius: BorderRadius.circular(12),
@@ -108,6 +114,7 @@ class MachineCard extends StatelessWidget {
                     const SizedBox(width: 12),
                     _ActionButton(
                       status: status,
+                      canConnect: _canConnect,
                       canStartRemotely: machine.canStartRemotely,
                       isStarting: isStarting,
                       onConnect: onConnect,
@@ -181,6 +188,7 @@ class MachineCard extends StatelessWidget {
   }) async {
     final l = AppLocalizations.of(context);
     final canStart =
+        !_canConnect &&
         (status == MachineStatus.offline ||
             status == MachineStatus.unreachable) &&
         machine.canStartRemotely &&
@@ -192,7 +200,7 @@ class MachineCard extends StatelessWidget {
       context: context,
       position: position,
       items: [
-        if (status == MachineStatus.online)
+        if (_canConnect)
           AdaptiveActionMenuItem(
             key: const ValueKey('machine_context_connect'),
             value: 'connect',
@@ -347,6 +355,8 @@ class _MetadataLine extends StatelessWidget {
         machineErrorBridgeNotFound => l.machineErrorBridgeNotFound,
         machineErrorSecureConnectionUnavailable =>
           l.machineErrorSecureConnectionUnavailable,
+        machineErrorSshHostKeyUnverified => l.machineErrorSshHostKeyUnverified,
+        machineErrorSshHostKeyChanged => l.machineErrorSshHostKeyChanged,
         _ => lastError!,
       };
       return Row(
@@ -572,6 +582,7 @@ class _MenuButton extends StatelessWidget {
 /// Action button based on status
 class _ActionButton extends StatelessWidget {
   final MachineStatus status;
+  final bool canConnect;
   final bool canStartRemotely;
   final bool isStarting;
   final VoidCallback onConnect;
@@ -579,6 +590,7 @@ class _ActionButton extends StatelessWidget {
 
   const _ActionButton({
     required this.status,
+    required this.canConnect,
     required this.canStartRemotely,
     required this.isStarting,
     required this.onConnect,
@@ -590,7 +602,7 @@ class _ActionButton extends StatelessWidget {
     final l = AppLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
 
-    if (status == MachineStatus.online) {
+    if (canConnect) {
       return FilledButton(
         key: const ValueKey('machine_connect_button'),
         onPressed: onConnect,

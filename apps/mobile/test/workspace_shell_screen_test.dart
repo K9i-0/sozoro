@@ -34,6 +34,7 @@ import 'package:ccpocket/services/in_app_review_service.dart';
 import 'package:ccpocket/services/machine_manager_service.dart';
 import 'package:ccpocket/services/notification_service.dart';
 import 'package:ccpocket/services/revenuecat_service.dart';
+import 'package:ccpocket/services/ssh_host_keys.dart';
 import 'package:ccpocket/services/ssh_startup_service.dart';
 import 'package:ccpocket/services/support_banner_service.dart';
 import 'package:ccpocket/theme/app_theme.dart';
@@ -46,6 +47,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers/bridge_version_test_values.dart';
+import 'helpers/ssh_host_key_fixtures.dart';
 
 class _MockBridgeService extends BridgeService {
   final _connectionController =
@@ -268,6 +270,9 @@ class _StaticMachineManagerService implements MachineManagerService {
   _StaticMachineManagerService({this.statuses = const [], this.sshPassword});
 
   @override
+  final sshHostKeys = SshHostKeyVerifier(MemorySecureStorage());
+
+  @override
   Stream<List<MachineWithStatus>> get machines => _controller.stream;
 
   @override
@@ -309,6 +314,7 @@ class _StaticMachineManagerService implements MachineManagerService {
     bool? useSsl,
     BridgeConnectionMode? connectionMode,
     bool markFavorite = false,
+    Set<SavedMachineChange>? approvedSavedMachineChanges,
   }) async => Machine(
     id: 'recorded',
     host: host,
@@ -4501,11 +4507,14 @@ void main() {
       expect(find.byType(MachineEditSheet), findsNothing);
 
       // The health check fails in tests, so the sheet stays open with an
-      // error instead of connecting.
-      await tester.enterText(
-        find.byKey(const ValueKey('quick_connect_input')),
-        '127.0.0.1:9',
-      );
+      // error instead of connecting. The address is typed key by key: text
+      // that arrives all at once is a paste, which the sheet does not check.
+      for (var end = 1; end <= '127.0.0.1:9'.length; end++) {
+        await tester.enterText(
+          find.byKey(const ValueKey('quick_connect_input')),
+          '127.0.0.1:9'.substring(0, end),
+        );
+      }
       await tester.tap(
         find.byKey(const ValueKey('quick_connect_submit_button')),
       );
@@ -4525,9 +4534,23 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     });
 
-    testWidgets('link received while the session list is mounted connects', (
-      tester,
-    ) async {
+    /// A link from outside the app is not acted on until the user accepts
+    /// the confirmation that names its host.
+    Future<void> expectConfirmationBeforeConnecting(WidgetTester tester) async {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Server Unreachable'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('external_connect_dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('127.0.0.1:9'), findsOneWidget);
+    }
+
+    testWidgets('link received while the session list is mounted connects '
+        'once it is confirmed', (tester) async {
       final notifier = ValueNotifier<ConnectionParams?>(null);
       addTearDown(notifier.dispose);
       await pumpRouterApp(tester, notifier);
@@ -4536,19 +4559,70 @@ void main() {
       notifier.value = ConnectionParams(serverUrl: 'ws://127.0.0.1:9');
       await _pumpUi(tester);
 
+      await expectConfirmationBeforeConnecting(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('external_connect_confirm_button')),
+      );
       await expectConnectAttempted(tester, notifier);
     });
 
-    testWidgets('link received before the session list mounted connects', (
-      tester,
-    ) async {
+    testWidgets('link received before the session list mounted connects '
+        'once it is confirmed', (tester) async {
       final notifier = ValueNotifier<ConnectionParams?>(
         ConnectionParams(serverUrl: 'ws://127.0.0.1:9'),
       );
       addTearDown(notifier.dispose);
       await pumpRouterApp(tester, notifier);
 
+      await expectConfirmationBeforeConnecting(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('external_connect_confirm_button')),
+      );
       await expectConnectAttempted(tester, notifier);
+    });
+
+    testWidgets('a declined link does not try to connect', (tester) async {
+      final notifier = ValueNotifier<ConnectionParams?>(null);
+      addTearDown(notifier.dispose);
+      await pumpRouterApp(tester, notifier);
+
+      notifier.value = ConnectionParams(serverUrl: 'ws://127.0.0.1:9');
+      await _pumpUi(tester);
+
+      await expectConfirmationBeforeConnecting(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('external_connect_cancel_button')),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('external_connect_dialog')),
+        findsNothing,
+      );
+      expect(find.text('Server Unreachable'), findsNothing);
+      expect(notifier.value, isNull);
+    });
+
+    testWidgets('parameters built by the app itself connect without a '
+        'confirmation', (tester) async {
+      final notifier = ValueNotifier<ConnectionParams?>(null);
+      addTearDown(notifier.dispose);
+      await pumpRouterApp(tester, notifier);
+
+      // What the Local Bridge screen sends for "connect here".
+      notifier.value = ConnectionParams(
+        serverUrl: 'ws://127.0.0.1:9',
+        origin: ConnectionParamsOrigin.inApp,
+      );
+      await _pumpUi(tester);
+
+      await expectConnectAttempted(tester, notifier);
+      expect(
+        find.byKey(const ValueKey('external_connect_dialog')),
+        findsNothing,
+      );
     });
   });
 }

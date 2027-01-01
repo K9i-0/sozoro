@@ -13,6 +13,10 @@ import '../models/machine.dart';
 import '../utils/network_endpoint.dart';
 import '../utils/uuid_v4.dart';
 import 'bridge_endpoint_probe.dart';
+import 'ssh_host_keys.dart';
+
+// Part of the signature of [MachineManagerService.recordConnection].
+export 'bridge_endpoint_probe.dart' show SavedMachineChange;
 
 typedef BridgeWsUrlResolver = Future<String> Function(
   Machine machine, {
@@ -29,13 +33,29 @@ typedef BridgeHttpBaseUrlResolver = Future<String> Function(
 /// Returns the ID of the machine whose Bridge tunnel listens on [localPort].
 typedef BridgeTunnelMachineIdResolver = String? Function(int localPort);
 
+/// Thrown by [MachineManagerService.recordConnection] when values that came
+/// from outside the app would weaken or replace what is saved for [machine]
+/// and the user did not approve that. Nothing was written.
+class SavedMachineChangeRefused implements Exception {
+  const SavedMachineChangeRefused(this.machine, this.changes);
+
+  final Machine machine;
+  final Set<SavedMachineChange> changes;
+
+  @override
+  String toString() =>
+      'SavedMachineChangeRefused(${machine.id}: '
+      '${changes.map((change) => change.name).join(', ')})';
+}
+
 /// Manages machine configurations, health status, and version info.
 ///
 /// Responsibilities:
 /// - CRUD operations for machine configurations
 /// - Automatic save on connection (recordConnection)
 /// - Periodic health checks with version fetching
-/// - Secure credential storage (API keys, SSH passwords/keys)
+/// - Secure credential storage (API keys, SSH passwords/keys, accepted SSH
+///   host keys)
 /// - Migration from old data formats
 class MachineManagerService {
   // New storage key for unified Machine model
@@ -48,6 +68,10 @@ class MachineManagerService {
   final SharedPreferences _prefs;
   final FlutterSecureStorage _secureStorage;
   final BridgeEndpointProbe _endpointProbe;
+
+  /// The SSH host keys the user has accepted. Every SSH connection of the
+  /// app is checked against them.
+  final SshHostKeyVerifier sshHostKeys;
 
   final _machinesController =
       StreamController<List<MachineWithStatus>>.broadcast();
@@ -72,7 +96,8 @@ class MachineManagerService {
     BridgeEndpointProbe? endpointProbe,
     Future<http.Response> Function(Uri url)? versionHttpGet,
   }) : _endpointProbe = endpointProbe ?? BridgeEndpointProbe(),
-       _versionHttpGet = versionHttpGet ?? http.get;
+       _versionHttpGet = versionHttpGet ?? http.get,
+       sshHostKeys = SshHostKeyVerifier(_secureStorage);
 
   /// Reads `/version`; replaced in tests.
   final Future<http.Response> Function(Uri url) _versionHttpGet;
@@ -427,6 +452,12 @@ class MachineManagerService {
 
   /// Record a successful connection (auto-save).
   /// Creates new machine or updates existing one's lastConnected.
+  ///
+  /// Leave [approvedSavedMachineChanges] null when the values come from the
+  /// app's own UI. Pass a set when they came from outside the app (a link, a
+  /// QR code, the clipboard): a transport downgrade or API key replacement on
+  /// an already saved machine that is not in the set is refused with
+  /// [SavedMachineChangeRefused] and nothing is written.
   Future<Machine> recordConnection({
     required String host,
     required int port,
@@ -435,9 +466,25 @@ class MachineManagerService {
     bool? useSsl,
     BridgeConnectionMode? connectionMode,
     bool markFavorite = false,
+    Set<SavedMachineChange>? approvedSavedMachineChanges,
   }) async {
     final normalizedHost = normalizeHostInput(host);
     var machine = findByHostPort(normalizedHost, port);
+
+    if (machine != null && approvedSavedMachineChanges != null) {
+      final refused = savedMachineChangesFor(
+        saved: machine,
+        storedApiKey: await getApiKey(machine.id),
+        useSsl: useSsl,
+        connectionMode: connectionMode,
+        apiKey: apiKey,
+      ).difference(approvedSavedMachineChanges);
+      if (refused.isNotEmpty) {
+        throw SavedMachineChangeRefused(machine, refused);
+      }
+      // The list may have changed while the stored key was read.
+      machine = findByHostPort(normalizedHost, port);
+    }
 
     if (machine != null) {
       // Update existing machine
@@ -867,6 +914,16 @@ class MachineManagerService {
         _versionCache.remove(machineId);
         _authRequiredIds.remove(machineId);
       }
+    } on SshHostKeyProblem catch (problem) {
+      // A health check cannot ask the user, so the tunnel stays closed until
+      // the key is accepted in a connect flow (or the saved one is removed).
+      _statusCache[machineId] = MachineStatus.offline;
+      _lastErrors[machineId] = switch (problem) {
+        SshHostKeyUnknown() => machineErrorSshHostKeyUnverified,
+        SshHostKeyChanged() => machineErrorSshHostKeyChanged,
+      };
+      _versionCache.remove(machineId);
+      _authRequiredIds.remove(machineId);
     } on http.ClientException catch (e) {
       // Connection refused = server not running (offline), not network issue
       _statusCache[machineId] = MachineStatus.offline;

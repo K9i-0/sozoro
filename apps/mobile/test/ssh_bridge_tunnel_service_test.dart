@@ -7,11 +7,14 @@ import 'package:ccpocket/services/database_service.dart';
 import 'package:ccpocket/services/machine_manager_service.dart';
 import 'package:ccpocket/services/prompt_history_service.dart';
 import 'package:ccpocket/services/ssh_bridge_tunnel_service.dart';
+import 'package:ccpocket/services/ssh_host_keys.dart';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
+
+import 'helpers/ssh_host_key_fixtures.dart';
 
 class _MemorySecureStorage implements FlutterSecureStorage {
   final Map<String, String> values;
@@ -215,7 +218,7 @@ void main() {
     );
 
     test('creates SSHClient with keepAliveInterval disabled so only one foreground '
-        'keepalive timer runs', () {
+        'keepalive timer runs', () async {
       expect(
         SshBridgeTunnelService.defaultHealthCheckInterval,
         const Duration(seconds: 45),
@@ -226,6 +229,8 @@ void main() {
         username: 'user',
         authType: SshAuthType.password,
         password: 'secret',
+        hostKey: await SshHostKeyVerifier(_MemorySecureStorage())
+            .checkFor('jump.internal', 22),
       );
       addTearDown(() async {
         await client.close();
@@ -310,6 +315,213 @@ void main() {
         resumedSocket.destroy();
       },
     );
+
+    test('every jump host client checks the server key against the saved '
+        'ones', () async {
+      final hostKeys = SshHostKeyVerifier(_MemorySecureStorage());
+      final serverKey = testEd25519HostKey(1);
+
+      for (final authType in SshAuthType.values) {
+        final check = await hostKeys.checkFor('jump.internal', 22);
+        final socket = _DummySshSocket();
+        final client = SshBridgeTunnelService.createClientForTesting(
+          socket,
+          username: 'user',
+          authType: authType,
+          password: 'secret',
+          privateKey: testPrivateKeyPem(),
+          hostKey: check,
+        );
+        addTearDown(() async {
+          await client.close();
+          await socket.close();
+        });
+
+        final verify = client.onVerifyHostKeyBlob;
+        expect(verify, isNotNull, reason: '$authType');
+        expect(
+          await verify!(
+            'ssh-ed25519',
+            Uint8List.fromList(testFingerprintOf(serverKey).codeUnits),
+            serverKey,
+          ),
+          isFalse,
+          reason: '$authType',
+        );
+        expect(check.problem, isA<SshHostKeyUnknown>(), reason: '$authType');
+        expect(client.algorithms.hostkey, check.algorithms.hostkey);
+        expect(client.disableHostkeyVerification, isFalse);
+      }
+    });
+
+    group('host keys', () {
+      final jumpKey = testEd25519HostKey(1);
+      final unknown = SshHostKeyUnknown(
+        host: 'jump.internal',
+        port: 22,
+        keyType: 'ssh-ed25519',
+        fingerprint: testFingerprintOf(jumpKey),
+        hostKey: jumpKey,
+      );
+      final changed = SshHostKeyChanged(
+        host: 'jump.internal',
+        port: 22,
+        keyType: 'ssh-ed25519',
+        fingerprint: testFingerprintOf(testEd25519HostKey(2)),
+        savedFingerprints: [testFingerprintOf(jumpKey)],
+      );
+
+      late _MemorySecureStorage storage;
+      late MachineManagerService manager;
+      late List<_FakeJumpClient> jumpClients;
+
+      /// What the jump host does on the next connection: refuse with this,
+      /// or accept when null.
+      SshHostKeyProblem? refusal;
+      late int dials;
+
+      setUp(() async {
+        SharedPreferences.setMockInitialValues({});
+        storage = _MemorySecureStorage({'machine_m1_ssh_pass': 'secret'});
+        manager = MachineManagerService(
+          await SharedPreferences.getInstance(),
+          storage,
+        );
+        jumpClients = [];
+        refusal = null;
+        dials = 0;
+      });
+
+      SshBridgeTunnelService createTunnelService() {
+        final tunnelService = SshBridgeTunnelService(
+          manager,
+          connectJumpClient:
+              ({
+                required host,
+                required port,
+                required username,
+                required authType,
+                required password,
+                required privateKey,
+                required timeout,
+                required debugLog,
+              }) async {
+                dials++;
+                final problem = refusal;
+                if (problem != null) throw problem;
+                final client = _FakeJumpClient();
+                jumpClients.add(client);
+                return client;
+              },
+        );
+        addTearDown(tunnelService.closeAll);
+        manager.configureBridgeTunnelResolvers(
+          wsUrlResolver: tunnelService.buildWsUrl,
+          httpBaseUrlResolver: tunnelService.buildHttpBaseUrl,
+          machineIdForLocalPort: tunnelService.machineIdForLocalPort,
+        );
+        return tunnelService;
+      }
+
+      test('a health check stays offline on an unconfirmed jump host key '
+          'and saves nothing', () async {
+        final tunnelService = createTunnelService();
+        refusal = unknown;
+        await manager.addMachine(machine);
+
+        expect(await manager.checkHealth('m1'), MachineStatus.offline);
+
+        expect(
+          manager.machinesWithStatus.single.lastError,
+          machineErrorSshHostKeyUnverified,
+        );
+        expect(tunnelService.hasTunnel('m1'), isFalse);
+        expect(storage.values, isNot(contains(SshHostKeyVerifier.storageKey)));
+      });
+
+      test('a health check reports a changed jump host key', () async {
+        createTunnelService();
+        refusal = changed;
+        await manager.addMachine(machine);
+
+        expect(await manager.checkHealth('m1'), MachineStatus.offline);
+
+        expect(
+          manager.machinesWithStatus.single.lastError,
+          machineErrorSshHostKeyChanged,
+        );
+      });
+
+      test('a connect that joins a health check gets the host key to show '
+          'and does not try its own credentials on that server', () async {
+        final tunnelService = createTunnelService();
+        refusal = unknown;
+
+        final healthCheck = tunnelService.buildHttpBaseUrl(machine);
+        var prompts = 0;
+        final connect = tunnelService.buildWsUrl(
+          machine,
+          promptForPassword: () async {
+            prompts++;
+            return 'typed';
+          },
+        );
+
+        await expectLater(healthCheck, throwsA(same(unknown)));
+        await expectLater(connect, throwsA(same(unknown)));
+        expect(dials, 1);
+        expect(prompts, 0);
+
+        // Once the user has accepted the key, the connect goes through.
+        refusal = null;
+        expect(
+          await tunnelService.buildWsUrl(machine),
+          startsWith('ws://127.0.0.1:'),
+        );
+      });
+
+      test('a reconnect to a jump host whose key changed forwards nothing, '
+          'is reported, and recovers on the same port', () async {
+        final tunnelService = createTunnelService();
+        final wsUrl = await tunnelService.buildWsUrl(machine);
+        final localPort = Uri.parse(wsUrl).port;
+
+        // The jump connection drops, and the server that answers the
+        // reconnect presents another key.
+        refusal = changed;
+        tunnelService.dropJumpConnectionsForTesting();
+        final socket = await Socket.connect(
+          InternetAddress.loopbackIPv4,
+          localPort,
+        );
+        await socket.drain<void>().timeout(const Duration(seconds: 2));
+        expect(jumpClients, hasLength(1));
+        expect(jumpClients.single.forwardCalls, 0);
+
+        // Whoever asks for the URL next is told why instead of getting a
+        // port that leads nowhere.
+        await expectLater(
+          tunnelService.buildHttpBaseUrl(machine),
+          throwsA(same(changed)),
+        );
+        await expectLater(
+          tunnelService.buildWsUrl(machine),
+          throwsA(same(changed)),
+        );
+
+        // When the saved key answers again, the same local URL works.
+        refusal = null;
+        expect(await tunnelService.buildWsUrl(machine), wsUrl);
+        expect(jumpClients, hasLength(2));
+        final resumed = await Socket.connect(
+          InternetAddress.loopbackIPv4,
+          localPort,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(jumpClients.last.forwardCalls, 1);
+        resumed.destroy();
+      });
+    });
 
     test('PromptHistoryService.syncAll closes temporary secondary SSH tunnels '
         'after sync completes', () async {

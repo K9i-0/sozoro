@@ -652,6 +652,116 @@ class AppLocalizationsEn extends AppLocalizations {
   String get machineAutomaticWsApiKeyWarningConnect => 'Connect with WS';
 
   @override
+  String get externalConnectTitle => 'Connect to this Mac or PC?';
+
+  @override
+  String get externalConnectFromLink =>
+      'A link opened from outside Sozoro asks this app to connect to the address below. Continue only if you opened the link yourself and trust where it came from.';
+
+  @override
+  String get externalConnectTransportPlain => 'WS (Not encrypted)';
+
+  @override
+  String get externalConnectIncludesApiKey =>
+      'The link includes an API key, which will be saved for this Mac or PC.';
+
+  @override
+  String get externalConnectConsequence =>
+      'Sozoro will leave its current connection and connect here. This Mac or PC is saved in your list and becomes the one Sozoro reconnects to automatically.';
+
+  @override
+  String externalConnectSavedMachine(String name) {
+    return 'This is your saved Mac or PC \"$name\".';
+  }
+
+  @override
+  String externalConnectKeepsTransport(String name) {
+    return 'The link asks for an unencrypted connection (WS). The connection setting saved for \"$name\" is kept.';
+  }
+
+  @override
+  String externalConnectKeepsApiKey(String name) {
+    return 'The link carries a different API key from the one saved for \"$name\". The saved key is kept.';
+  }
+
+  @override
+  String get externalConnectRepairHint =>
+      'To use the key from the link, scan the pairing QR code with the scanner inside Sozoro, or edit the saved Mac or PC.';
+
+  @override
+  String get externalConnectReplaceKey => 'Replace saved key';
+
+  @override
+  String get externalConnectReplaceKeyTitle => 'Replace the saved API key?';
+
+  @override
+  String externalConnectReplaceKeyBody(String name) {
+    return 'The API key saved for \"$name\" will be replaced by the one in the link. Do this only if you changed the key on that Mac or PC.';
+  }
+
+  @override
+  String get machineErrorSshHostKeyUnverified =>
+      'SSH host key not confirmed. Connect to verify it.';
+
+  @override
+  String get machineErrorSshHostKeyChanged =>
+      'SSH host key changed. Connection blocked.';
+
+  @override
+  String get sshHostKeyUnknownTitle => 'Verify this SSH server';
+
+  @override
+  String sshHostKeyUnknownBody(String host) {
+    return 'Sozoro has not connected to $host over SSH before. Compare this fingerprint with the server\'s own before you continue. Your password or key has not been sent.';
+  }
+
+  @override
+  String get sshHostKeyTypeLabel => 'Key type';
+
+  @override
+  String get sshHostKeyFingerprintLabel => 'Fingerprint';
+
+  @override
+  String get sshHostKeyCompareHint => 'To compare, run this on the server:';
+
+  @override
+  String get sshHostKeyTrust => 'Trust and continue';
+
+  @override
+  String get sshHostKeyChangedTitle => 'SSH host key changed';
+
+  @override
+  String sshHostKeyChangedBody(String host) {
+    return '$host presented a different key from the one saved earlier. The connection may be intercepted, or the server was reinstalled. Nothing was sent to it.';
+  }
+
+  @override
+  String get sshHostKeySavedLabel => 'Saved fingerprint';
+
+  @override
+  String get sshHostKeyPresentedLabel => 'Presented fingerprint';
+
+  @override
+  String get sshHostKeyChangedHint =>
+      'If you know the server\'s key was replaced, remove the saved host key in the SSH configuration of this Mac or PC, then connect again.';
+
+  @override
+  String sshHostKeyRemove(String host) {
+    return 'Remove saved host key for $host';
+  }
+
+  @override
+  String get sshHostKeyRemoveTitle => 'Remove saved host key?';
+
+  @override
+  String sshHostKeyRemoveBody(String host) {
+    return 'The saved key for $host will be removed. The next connection will ask you to verify the server again.';
+  }
+
+  @override
+  String get sshHostKeyRemoved => 'Saved host key removed';
+
+  @override
   String get machineEditSshConfiguration => 'SSH Configuration';
 
   @override
@@ -4822,7 +4932,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get localBridgePairingSensitive =>
-      'The QR code contains the API key. Take care when sharing your screen.';
+      'The QR code and link contain only the address. Enter the API key separately when prompted.';
 
   @override
   String get localBridgePairingNoAddress =>

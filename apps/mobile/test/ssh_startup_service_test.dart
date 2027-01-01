@@ -3,10 +3,13 @@ import 'dart:typed_data';
 
 import 'package:ccpocket/models/machine.dart';
 import 'package:ccpocket/services/machine_manager_service.dart';
+import 'package:ccpocket/services/ssh_host_keys.dart';
 import 'package:ccpocket/services/ssh_startup_service.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/ssh_host_key_fixtures.dart';
 
 class _FakeSecureStorage implements FlutterSecureStorage {
   final Map<String, String> values = {};
@@ -107,6 +110,39 @@ class _RecordingConnectionGateway implements SshConnectionGateway {
     final client = _FakeRemoteClient();
     clients.add(client);
     return SshConnectionHandle(client);
+  }
+}
+
+/// Stands in for the servers of a route. Like the real gateway, it checks
+/// the jump host first and the target after it, each under its own name, and
+/// only a server whose key passed gets credentials.
+class _HostKeyCheckingGateway implements SshConnectionGateway {
+  _HostKeyCheckingGateway(this.hostKeys, this.serverKeys);
+
+  final SshHostKeyVerifier hostKeys;
+
+  /// The key each server presents, by `host:port`.
+  final Map<String, Uint8List> serverKeys;
+  final credentialsSentTo = <String>[];
+
+  @override
+  Future<SshConnectionHandle> connect({
+    required String host,
+    required int port,
+    required String username,
+    required SshAuthType authType,
+    String? password,
+    String? privateKey,
+    SshJumpConfig? jump,
+  }) async {
+    final route = [if (jump != null) (jump.host, jump.port), (host, port)];
+    for (final (serverHost, serverPort) in route) {
+      final check = await hostKeys.checkFor(serverHost, serverPort);
+      final name = '$serverHost:$serverPort';
+      if (!presentHostKey(check, serverKeys[name]!)) throw check.problem!;
+      credentialsSentTo.add(name);
+    }
+    return SshConnectionHandle(_FakeRemoteClient());
   }
 }
 
@@ -490,6 +526,193 @@ void main() {
       expect(jump.authType, SshAuthType.privateKey);
       expect(jump.jumpPassword, isNull);
       expect(jump.jumpPrivateKey, 'jump-key');
+    });
+  });
+
+  group('SshStartupService host keys', () {
+    const machine = Machine(
+      id: 'm1',
+      host: 'target.internal',
+      sshEnabled: true,
+      sshUsername: 'target-user',
+      sshJumpHost: 'jump.example.com',
+      sshJumpPort: 2222,
+    );
+    final jumpKey = testEd25519HostKey(1);
+    final targetKey = testEd25519HostKey(2);
+
+    late _FakeSecureStorage storage;
+    late MachineManagerService manager;
+    late _HostKeyCheckingGateway gateway;
+    late SshStartupService service;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      storage = _FakeSecureStorage();
+      manager = MachineManagerService(
+        await SharedPreferences.getInstance(),
+        storage,
+      );
+      await manager.addMachine(machine, sshPassword: 'pw');
+      gateway = _HostKeyCheckingGateway(manager.sshHostKeys, {
+        'jump.example.com:2222': jumpKey,
+        'target.internal:22': targetKey,
+      });
+      service = SshStartupService(manager, connectionGateway: gateway);
+    });
+
+    String? savedHostKeys() => storage.values[SshHostKeyVerifier.storageKey];
+
+    test('an unknown host key stops every SSH action before credentials are '
+        'sent and is reported with its fingerprint', () async {
+      final results = [
+        await service.startBridgeServer('m1'),
+        await service.stopBridgeServer('m1'),
+        await service.updateBridgeServer('m1'),
+        await service.testConnection('m1', password: 'pw'),
+        await service.testConnectionWithCredentials(
+          host: 'target.internal',
+          sshPort: 22,
+          username: 'target-user',
+          authType: SshAuthType.password,
+          password: 'pw',
+          jumpHost: 'jump.example.com',
+          jumpPort: 2222,
+        ),
+      ];
+
+      for (final result in results) {
+        expect(result.success, isFalse);
+        final problem = result.hostKeyProblem;
+        expect(problem, isA<SshHostKeyUnknown>());
+        expect(problem!.host, 'jump.example.com');
+        expect(problem.port, 2222);
+        expect(problem.keyType, 'ssh-ed25519');
+        expect(problem.fingerprint, testFingerprintOf(jumpKey));
+        expect(result.error, isNot(contains('Authentication')));
+      }
+      expect(gateway.credentialsSentTo, isEmpty);
+      // Running into a key never saves it.
+      expect(savedHostKeys(), isNull);
+    });
+
+    test('the jump host and the target are confirmed one after the other, '
+        'and then the action runs', () async {
+      final first = await service.startBridgeServer('m1');
+      expect(first.hostKeyProblem!.endpoint, 'jump.example.com:2222');
+      await manager.sshHostKeys.trust(
+        first.hostKeyProblem! as SshHostKeyUnknown,
+      );
+
+      // The jump host is trusted now; the target behind it is not.
+      final second = await service.startBridgeServer('m1');
+      expect(second.hostKeyProblem, isA<SshHostKeyUnknown>());
+      expect(second.hostKeyProblem!.endpoint, 'target.internal:22');
+      expect(second.hostKeyProblem!.fingerprint, testFingerprintOf(targetKey));
+      expect(gateway.credentialsSentTo, ['jump.example.com:2222']);
+      await manager.sshHostKeys.trust(
+        second.hostKeyProblem! as SshHostKeyUnknown,
+      );
+
+      final third = await service.startBridgeServer('m1');
+      expect(third.success, isTrue);
+      expect(third.hostKeyProblem, isNull);
+    });
+
+    test('a changed host key is refused and cannot be trusted over the '
+        'saved one', () async {
+      await acceptingNewSshHostKeys(manager.sshHostKeys, () async {
+        final result = await service.testConnection('m1', password: 'pw');
+        if (result.hostKeyProblem case final problem?) throw problem;
+        return result;
+      });
+      final saved = savedHostKeys();
+      gateway.credentialsSentTo.clear();
+
+      // Another server answers for the target.
+      final attackerKey = testEd25519HostKey(9);
+      gateway.serverKeys['target.internal:22'] = attackerKey;
+      final result = await service.startBridgeServer('m1');
+
+      final problem = result.hostKeyProblem;
+      expect(problem, isA<SshHostKeyChanged>());
+      problem as SshHostKeyChanged;
+      expect(problem.endpoint, 'target.internal:22');
+      expect(problem.fingerprint, testFingerprintOf(attackerKey));
+      expect(problem.savedFingerprints, [testFingerprintOf(targetKey)]);
+      expect(gateway.credentialsSentTo, ['jump.example.com:2222']);
+
+      // Not even an explicit attempt to trust the new key replaces the old.
+      await expectLater(
+        manager.sshHostKeys.trust(
+          SshHostKeyUnknown(
+            host: problem.host,
+            port: problem.port,
+            keyType: problem.keyType,
+            fingerprint: problem.fingerprint,
+            hostKey: attackerKey,
+          ),
+        ),
+        throwsStateError,
+      );
+      expect(savedHostKeys(), saved);
+    });
+
+    test('after the saved key is removed, the new key is asked about '
+        'again', () async {
+      await acceptingNewSshHostKeys(manager.sshHostKeys, () async {
+        final result = await service.testConnection('m1', password: 'pw');
+        if (result.hostKeyProblem case final problem?) throw problem;
+        return result;
+      });
+      gateway.serverKeys['target.internal:22'] = testEd25519HostKey(9);
+
+      await manager.sshHostKeys.forget('target.internal', 22);
+      final result = await service.startBridgeServer('m1');
+
+      expect(result.hostKeyProblem, isA<SshHostKeyUnknown>());
+      expect(result.hostKeyProblem!.endpoint, 'target.internal:22');
+    });
+  });
+
+  group('DartSshConnectionGateway host keys', () {
+    test('every client it creates checks the server key against the saved '
+        'ones', () async {
+      final hostKeys = SshHostKeyVerifier(_FakeSecureStorage());
+      final gateway = DartSshConnectionGateway(
+        connectionTimeout: const Duration(seconds: 1),
+        hostKeys: hostKeys,
+      );
+      final serverKey = testEd25519HostKey(1);
+
+      for (final authType in SshAuthType.values) {
+        final check = await hostKeys.checkFor('dev.example.com', 22);
+        final socket = IdleSshSocket();
+        final client = gateway.createClientForTesting(
+          socket,
+          username: 'user',
+          authType: authType,
+          password: 'pw',
+          privateKey: testPrivateKeyPem(),
+          hostKey: check,
+        );
+        addTearDown(client.close);
+
+        final verify = client.onVerifyHostKeyBlob;
+        expect(verify, isNotNull, reason: '$authType');
+        expect(
+          await verify!(
+            'ssh-ed25519',
+            utf8.encode(testFingerprintOf(serverKey)),
+            serverKey,
+          ),
+          isFalse,
+          reason: '$authType',
+        );
+        expect(check.problem, isA<SshHostKeyUnknown>(), reason: '$authType');
+        expect(client.algorithms.hostkey, check.algorithms.hostkey);
+        expect(client.disableHostkeyVerification, isFalse);
+      }
     });
   });
 }

@@ -20,6 +20,10 @@ class QuickConnectCheck {
 /// an API key is never shown: it collapses into a summary with the address
 /// only. An API key field appears only when the Bridge asks for a key the
 /// input did not carry.
+///
+/// Only an address typed key by key is checked here. One that was pasted is
+/// handed to [onConnect] unchecked, so the caller can ask before anything is
+/// sent to it.
 class MachineQuickConnectSheet extends StatefulWidget {
   const MachineQuickConnectSheet({
     super.key,
@@ -34,7 +38,12 @@ class MachineQuickConnectSheet extends StatefulWidget {
   final Future<QuickConnectCheck> Function(String target) onCheck;
 
   /// Called after the sheet closed, with the target and the API key if any.
-  final void Function(String target, String? apiKey) onConnect;
+  ///
+  /// [pasted] is true when the target was not typed key by key: it came from
+  /// the paste button or was pasted into the field. Such a target has not
+  /// been contacted, and the caller must ask before acting on it.
+  final void Function(String target, String? apiKey, {required bool pasted})
+  onConnect;
 
   /// Opens the full machine form (SSH startup, jump host, connection mode).
   final VoidCallback? onOpenAdvanced;
@@ -56,6 +65,11 @@ class _MachineQuickConnectSheetState extends State<MachineQuickConnectSheet> {
   /// Set when the input carried an API key; replaces the text field.
   QuickConnectTarget? _hidden;
   String _previousInput = '';
+
+  /// Whether the target came from the clipboard instead of the keyboard:
+  /// the paste button, or text that entered the field more than one
+  /// character at a time. Stays set until the field is emptied.
+  bool _pasted = false;
   bool _needsKey = false;
   bool _checking = false;
   String? _error;
@@ -75,6 +89,11 @@ class _MachineQuickConnectSheetState extends State<MachineQuickConnectSheet> {
     // one that replaces a selection. Pasted text that carries an API key
     // leaves the field right away.
     final pasted = (value.length - _previousInput.length).abs() != 1;
+    if (value.isEmpty) {
+      _pasted = false;
+    } else if (_insertedLength(_previousInput, value) > 1) {
+      _pasted = true;
+    }
     _previousInput = value;
     if (pasted) {
       final parsed = parseQuickConnectInput(value);
@@ -89,6 +108,7 @@ class _MachineQuickConnectSheetState extends State<MachineQuickConnectSheet> {
   void _hide(QuickConnectTarget target) {
     _inputController.clear();
     _previousInput = '';
+    _pasted = true;
     setState(() {
       _hidden = target;
       _needsKey = false;
@@ -99,6 +119,7 @@ class _MachineQuickConnectSheetState extends State<MachineQuickConnectSheet> {
   }
 
   void _clearHidden() {
+    _pasted = false;
     setState(() {
       _hidden = null;
       _error = null;
@@ -130,6 +151,7 @@ class _MachineQuickConnectSheetState extends State<MachineQuickConnectSheet> {
     } else {
       _inputController.text = parsed.target;
       _previousInput = parsed.target;
+      _pasted = true;
       setState(() {
         _hidden = null;
         _error = null;
@@ -148,6 +170,14 @@ class _MachineQuickConnectSheetState extends State<MachineQuickConnectSheet> {
     }
     final typedKey = _keyController.text.trim();
     final apiKey = target.token ?? (typedKey.isEmpty ? null : typedKey);
+
+    if (_pasted) {
+      // Not typed here. Nothing is sent to the address before the caller
+      // has asked.
+      Navigator.of(context).pop();
+      widget.onConnect(target.target, apiKey, pasted: true);
+      return;
+    }
 
     setState(() {
       _checking = true;
@@ -172,7 +202,7 @@ class _MachineQuickConnectSheetState extends State<MachineQuickConnectSheet> {
       return;
     }
     Navigator.of(context).pop();
-    widget.onConnect(target.target, apiKey);
+    widget.onConnect(target.target, apiKey, pasted: false);
   }
 
   @override
@@ -347,6 +377,25 @@ class _MachineQuickConnectSheetState extends State<MachineQuickConnectSheet> {
       ),
     );
   }
+}
+
+/// How many characters of [after] are new compared with [before]: what is
+/// left of [after] between the prefix and the suffix the two share. Typing
+/// gives 1, deleting 0, a paste its length.
+int _insertedLength(String before, String after) {
+  final shorter = before.length < after.length ? before.length : after.length;
+  var prefix = 0;
+  while (prefix < shorter &&
+      before.codeUnitAt(prefix) == after.codeUnitAt(prefix)) {
+    prefix++;
+  }
+  var suffix = 0;
+  while (suffix < shorter - prefix &&
+      before.codeUnitAt(before.length - 1 - suffix) ==
+          after.codeUnitAt(after.length - 1 - suffix)) {
+    suffix++;
+  }
+  return after.length - prefix - suffix;
 }
 
 /// Stands in for the text field once the input carried an API key: shows the

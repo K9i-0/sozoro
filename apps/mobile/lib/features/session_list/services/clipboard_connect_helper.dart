@@ -55,7 +55,10 @@ Future<ClipboardConnectResult> readConnectionParamsFromClipboard({
     return const ClipboardConnectEmpty();
   }
 
-  final parsed = ConnectionUrlParser.parse(rawText);
+  final parsed = ConnectionUrlParser.parse(
+    rawText,
+    origin: ConnectionParamsOrigin.clipboard,
+  );
   if (parsed is ConnectionParams) {
     return ClipboardConnectSuccess(parsed);
   }

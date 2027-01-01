@@ -1274,6 +1274,180 @@ abstract class AppLocalizations {
   /// **'WSで接続'**
   String get machineAutomaticWsApiKeyWarningConnect;
 
+  /// No description provided for @externalConnectTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'この Mac / PC に接続しますか？'**
+  String get externalConnectTitle;
+
+  /// No description provided for @externalConnectFromLink.
+  ///
+  /// In ja, this message translates to:
+  /// **'Sozoro の外で開かれたリンクが、下記のアドレスへの接続を求めています。自分で開いたリンクで、入手元を信頼できる場合のみ続けてください。'**
+  String get externalConnectFromLink;
+
+  /// No description provided for @externalConnectTransportPlain.
+  ///
+  /// In ja, this message translates to:
+  /// **'WS（暗号化なし）'**
+  String get externalConnectTransportPlain;
+
+  /// No description provided for @externalConnectIncludesApiKey.
+  ///
+  /// In ja, this message translates to:
+  /// **'リンクには API キーが含まれており、この Mac / PC 用に保存されます。'**
+  String get externalConnectIncludesApiKey;
+
+  /// No description provided for @externalConnectConsequence.
+  ///
+  /// In ja, this message translates to:
+  /// **'現在の接続を終了して、こちらに接続します。この Mac / PC は一覧に保存され、今後自動的に再接続する接続先になります。'**
+  String get externalConnectConsequence;
+
+  /// No description provided for @externalConnectSavedMachine.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存済みの Mac / PC「{name}」です。'**
+  String externalConnectSavedMachine(String name);
+
+  /// No description provided for @externalConnectKeepsTransport.
+  ///
+  /// In ja, this message translates to:
+  /// **'リンクは暗号化されていない接続（WS）を求めています。「{name}」に保存されている接続設定をそのまま使います。'**
+  String externalConnectKeepsTransport(String name);
+
+  /// No description provided for @externalConnectKeepsApiKey.
+  ///
+  /// In ja, this message translates to:
+  /// **'リンクの API キーは「{name}」に保存されているものと異なります。保存済みのキーをそのまま使います。'**
+  String externalConnectKeepsApiKey(String name);
+
+  /// No description provided for @externalConnectRepairHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'リンクのキーを使うには、Sozoro 内のスキャナーで接続用の QR コードを読み取るか、保存済みの Mac / PC を編集してください。'**
+  String get externalConnectRepairHint;
+
+  /// No description provided for @externalConnectReplaceKey.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存済みのキーを置き換える'**
+  String get externalConnectReplaceKey;
+
+  /// No description provided for @externalConnectReplaceKeyTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存済みの API キーを置き換えますか？'**
+  String get externalConnectReplaceKeyTitle;
+
+  /// No description provided for @externalConnectReplaceKeyBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'「{name}」に保存されている API キーを、リンクに含まれるキーで置き換えます。その Mac / PC でキーを変更した場合のみ実行してください。'**
+  String externalConnectReplaceKeyBody(String name);
+
+  /// No description provided for @machineErrorSshHostKeyUnverified.
+  ///
+  /// In ja, this message translates to:
+  /// **'SSH ホスト鍵が未確認です。接続して確認してください'**
+  String get machineErrorSshHostKeyUnverified;
+
+  /// No description provided for @machineErrorSshHostKeyChanged.
+  ///
+  /// In ja, this message translates to:
+  /// **'SSH ホスト鍵が変わりました。接続をブロックしました'**
+  String get machineErrorSshHostKeyChanged;
+
+  /// No description provided for @sshHostKeyUnknownTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'SSH サーバーの確認'**
+  String get sshHostKeyUnknownTitle;
+
+  /// No description provided for @sshHostKeyUnknownBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'{host} に SSH で接続するのは初めてです。続ける前に、このフィンガープリントがサーバーのものと一致するか確認してください。パスワードや鍵はまだ送信していません。'**
+  String sshHostKeyUnknownBody(String host);
+
+  /// No description provided for @sshHostKeyTypeLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'鍵の種類'**
+  String get sshHostKeyTypeLabel;
+
+  /// No description provided for @sshHostKeyFingerprintLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'フィンガープリント'**
+  String get sshHostKeyFingerprintLabel;
+
+  /// No description provided for @sshHostKeyCompareHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'サーバー側で次のコマンドを実行すると照合できます:'**
+  String get sshHostKeyCompareHint;
+
+  /// No description provided for @sshHostKeyTrust.
+  ///
+  /// In ja, this message translates to:
+  /// **'信頼して続ける'**
+  String get sshHostKeyTrust;
+
+  /// No description provided for @sshHostKeyChangedTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'SSH ホスト鍵が変わりました'**
+  String get sshHostKeyChangedTitle;
+
+  /// No description provided for @sshHostKeyChangedBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'{host} が、保存済みのものと異なる鍵を提示しました。通信が傍受されているか、サーバーが再インストールされた可能性があります。このサーバーには何も送信していません。'**
+  String sshHostKeyChangedBody(String host);
+
+  /// No description provided for @sshHostKeySavedLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存済みのフィンガープリント'**
+  String get sshHostKeySavedLabel;
+
+  /// No description provided for @sshHostKeyPresentedLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'提示されたフィンガープリント'**
+  String get sshHostKeyPresentedLabel;
+
+  /// No description provided for @sshHostKeyChangedHint.
+  ///
+  /// In ja, this message translates to:
+  /// **'サーバーの鍵を入れ替えたことが確かな場合は、この Mac / PC の SSH 設定で保存済みのホスト鍵を削除してから、もう一度接続してください。'**
+  String get sshHostKeyChangedHint;
+
+  /// No description provided for @sshHostKeyRemove.
+  ///
+  /// In ja, this message translates to:
+  /// **'{host} の保存済みホスト鍵を削除'**
+  String sshHostKeyRemove(String host);
+
+  /// No description provided for @sshHostKeyRemoveTitle.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存済みのホスト鍵を削除しますか？'**
+  String get sshHostKeyRemoveTitle;
+
+  /// No description provided for @sshHostKeyRemoveBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'{host} の保存済みの鍵を削除します。次回の接続時に、サーバーの確認をもう一度求めます。'**
+  String sshHostKeyRemoveBody(String host);
+
+  /// No description provided for @sshHostKeyRemoved.
+  ///
+  /// In ja, this message translates to:
+  /// **'保存済みのホスト鍵を削除しました'**
+  String get sshHostKeyRemoved;
+
   /// No description provided for @machineEditSshConfiguration.
   ///
   /// In ja, this message translates to:
@@ -8582,7 +8756,7 @@ abstract class AppLocalizations {
   /// No description provided for @localBridgePairingSensitive.
   ///
   /// In ja, this message translates to:
-  /// **'QRコードにはAPIキーが含まれます。画面共有に注意してください。'**
+  /// **'QRコードとリンクには接続先だけが含まれます。APIキーは求められたときに別途入力してください。'**
   String get localBridgePairingSensitive;
 
   /// No description provided for @localBridgePairingNoAddress.
