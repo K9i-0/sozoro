@@ -2,6 +2,21 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.176.0] - 2027-01-01
+
+### Added
+
+- `handoff_session.keepSource` hands the conversation over as it is and leaves the source session open, also at its usage limit. Announced as `session_handoff_keep_source_v1`. The target can look at the source with `read_session`. A running turn is interrupted, and the automatic recovery of Codex is called off.
+- List the usage limit of a session as `usageLimit`, with its reset time when it is known.
+
+### Changed
+
+- A message queued in the source session is passed on to the target of a handoff, with its images and files, instead of being lost.
+
+### Fixed
+
+- Check a usage limit with an unknown reset time again even when no message waits for it.
+
 ## [1.175.0] - 2027-01-01
 
 ### Added
