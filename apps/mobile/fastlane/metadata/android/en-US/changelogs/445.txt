@@ -1,0 +1,9 @@
+• Hand off at the usage limit: Continue in another AI tool and keep the session open.
+• Attach any file: Up to 10 files (512 MB each) to any AI tool.
+• Photos and files sent alone no longer get a question added.
+• Usage: Tokens and estimated costs by model.
+• Declined message? Edit, switch models, or hand off.
+• Open sub-agent conversations.
+• Commands and skills you use most come first.
+• Android: Fixed picking large files and keeping file names.
+Requires Bridge 1.176.0 or later.
