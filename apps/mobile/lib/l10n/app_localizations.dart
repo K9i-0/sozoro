@@ -8132,23 +8132,77 @@ abstract class AppLocalizations {
   /// **'メニュー'**
   String get modelPickerStylePopupMenu;
 
-  /// No description provided for @handoffTo.
+  /// No description provided for @handoffToOtherAgent.
   ///
   /// In ja, this message translates to:
-  /// **'{agent}に引き継ぐ'**
-  String handoffTo(String agent);
+  /// **'別のAIツールに引き継ぐ'**
+  String get handoffToOtherAgent;
 
-  /// No description provided for @handoffConfirmBody.
+  /// No description provided for @handoffTargetLabel.
   ///
   /// In ja, this message translates to:
-  /// **'{source}が引き継ぎメモを書いたあと、このセッションを停止し、{agent}が同じディレクトリで続きを行います。実行中のターンは中断されます。'**
-  String handoffConfirmBody(String source, String agent);
+  /// **'引き継ぎ先'**
+  String get handoffTargetLabel;
+
+  /// No description provided for @handoffMethodLabel.
+  ///
+  /// In ja, this message translates to:
+  /// **'引き継ぎ方'**
+  String get handoffMethodLabel;
+
+  /// No description provided for @handoffWithNote.
+  ///
+  /// In ja, this message translates to:
+  /// **'メモを書いて引き継ぐ'**
+  String get handoffWithNote;
+
+  /// No description provided for @handoffWithNoteBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'{source}が作業内容をまとめてから引き継ぎます。元のセッションは停止します。'**
+  String handoffWithNoteBody(String source);
+
+  /// No description provided for @handoffKeepSource.
+  ///
+  /// In ja, this message translates to:
+  /// **'今の会話のまま引き継ぐ'**
+  String get handoffKeepSource;
+
+  /// No description provided for @handoffKeepSourceBody.
+  ///
+  /// In ja, this message translates to:
+  /// **'利用上限中でも使えます。元のセッションは残ります。'**
+  String get handoffKeepSourceBody;
+
+  /// No description provided for @handoffSameDirectory.
+  ///
+  /// In ja, this message translates to:
+  /// **'新しいセッションが同じディレクトリで続きを行います。実行中のターンは中断されます。'**
+  String get handoffSameDirectory;
+
+  /// No description provided for @handoffQueuedMessage.
+  ///
+  /// In ja, this message translates to:
+  /// **'送信待ちのメッセージも引き継ぎます。'**
+  String get handoffQueuedMessage;
 
   /// No description provided for @handoffInstructionLabel.
   ///
   /// In ja, this message translates to:
-  /// **'{agent}への指示（任意）'**
-  String handoffInstructionLabel(String agent);
+  /// **'指示（任意）'**
+  String get handoffInstructionLabel;
+
+  /// No description provided for @usageLimitReached.
+  ///
+  /// In ja, this message translates to:
+  /// **'利用上限に達しました'**
+  String get usageLimitReached;
+
+  /// No description provided for @usageLimitReachedUntil.
+  ///
+  /// In ja, this message translates to:
+  /// **'利用上限に達しました · {time} に解除'**
+  String usageLimitReachedUntil(String time);
 
   /// No description provided for @handoffInstructionHint.
   ///

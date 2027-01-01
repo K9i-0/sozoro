@@ -7017,6 +7017,26 @@ class SessionInbox {
   }
 }
 
+/// A reached usage limit of one session.
+class SessionUsageLimit {
+  /// Null when the Bridge does not know it.
+  final DateTime? resetAt;
+
+  const SessionUsageLimit({this.resetAt});
+
+  /// The Bridge checks a limit again only when something waits for it, so a
+  /// reset time that has passed counts as the end.
+  bool isActive(DateTime now) => resetAt?.isAfter(now) ?? true;
+
+  static SessionUsageLimit? fromJsonOrNull(Object? json) {
+    if (json is! Map) return null;
+    final resetAt = json['resetAt'];
+    return SessionUsageLimit(
+      resetAt: resetAt is String ? DateTime.tryParse(resetAt) : null,
+    );
+  }
+}
+
 class BotOrigin {
   const BotOrigin({
     required this.botId,
@@ -7170,6 +7190,10 @@ class SessionInfo {
   /// Messages from other sessions that wait to be delivered to this one.
   final SessionInbox? sessionInbox;
 
+  /// Set while the agent's usage limit is reached, on Bridges with
+  /// `session_handoff_keep_source_v1`.
+  final SessionUsageLimit? usageLimit;
+
   /// Live background tasks. The turn may be idle while these run.
   final int backgroundTaskCount;
 
@@ -7223,6 +7247,7 @@ class SessionInfo {
     this.pendingPermission,
     this.queuedInput,
     this.sessionInbox,
+    this.usageLimit,
     this.backgroundTaskCount = 0,
     this.waitingForBackground = false,
     this.backgroundAgentCount = 0,
@@ -7344,6 +7369,7 @@ class SessionInfo {
           : (pendingPermission ?? this.pendingPermission),
       queuedInput: clearQueuedInput ? null : (queuedInput ?? this.queuedInput),
       sessionInbox: sessionInbox,
+      usageLimit: usageLimit,
       backgroundTaskCount: backgroundTaskCount ?? this.backgroundTaskCount,
       waitingForBackground: waitingForBackground ?? this.waitingForBackground,
       backgroundAgentCount: backgroundAgentCount ?? this.backgroundAgentCount,
@@ -7426,6 +7452,7 @@ class SessionInfo {
           ? QueuedInputItem.fromJson(queueJson)
           : null,
       sessionInbox: SessionInbox.fromJsonOrNull(json['sessionInbox']),
+      usageLimit: SessionUsageLimit.fromJsonOrNull(json['usageLimit']),
       backgroundTaskCount: json['backgroundTaskCount'] as int? ?? 0,
       waitingForBackground: json['waitingForBackground'] == true,
       backgroundAgentCount: json['backgroundAgentCount'] as int? ?? 0,
@@ -8920,16 +8947,20 @@ class ClientMessage {
   /// when omitted. [start] is the `start` message the app would send for a
   /// new [target] session with its remembered settings: the Bridge takes the
   /// model and, when the source's permission mode has no counterpart in the
-  /// target, the mode from it.
+  /// target, the mode from it. With [keepSource] the conversation is handed
+  /// over as it is and the session stays open; older Bridges ignore it and
+  /// stop the session, so it needs `session_handoff_keep_source_v1`.
   factory ClientMessage.handoffSession(
     String sessionId, {
     required Provider target,
     String? instruction,
     Map<String, dynamic>? start,
+    bool keepSource = false,
   }) => ClientMessage._({
     'type': 'handoff_session',
     'sessionId': sessionId,
     'targetProvider': target.value,
+    if (keepSource) 'keepSource': true,
     if (instruction != null && instruction.isNotEmpty)
       'instruction': instruction,
     if (start != null) 'start': start,

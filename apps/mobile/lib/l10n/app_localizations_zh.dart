@@ -4321,18 +4321,43 @@ class AppLocalizationsZh extends AppLocalizations {
   String get modelPickerStylePopupMenu => '弹出菜单';
 
   @override
-  String handoffTo(String agent) {
-    return '移交给 $agent';
+  String get handoffToOtherAgent => '移交给其他 AI 工具';
+
+  @override
+  String get handoffTargetLabel => '移交给';
+
+  @override
+  String get handoffMethodLabel => '移交方式';
+
+  @override
+  String get handoffWithNote => '先写交接说明';
+
+  @override
+  String handoffWithNoteBody(String source) {
+    return '$source 先总结工作内容再移交。原会话会停止。';
   }
 
   @override
-  String handoffConfirmBody(String source, String agent) {
-    return '$source 会先写一份交接说明，然后此会话停止，由 $agent 在同一目录继续。正在运行的回合会被中断。';
-  }
+  String get handoffKeepSource => '直接移交当前对话';
 
   @override
-  String handoffInstructionLabel(String agent) {
-    return '给 $agent 的指示（可选）';
+  String get handoffKeepSourceBody => '达到用量限制时也可使用。原会话会保留。';
+
+  @override
+  String get handoffSameDirectory => '新会话在同一目录继续。正在运行的回合会被中断。';
+
+  @override
+  String get handoffQueuedMessage => '等待发送的消息也会一并移交。';
+
+  @override
+  String get handoffInstructionLabel => '指示（可选）';
+
+  @override
+  String get usageLimitReached => '已达到用量限制';
+
+  @override
+  String usageLimitReachedUntil(String time) {
+    return '已达到用量限制 · $time 重置';
   }
 
   @override

@@ -6,9 +6,7 @@ import '../../features/chat_session/state/chat_session_cubit.dart';
 import '../../features/chat_session/widgets/session_mode_bar.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/messages.dart';
-import '../../models/model_picker_style.dart';
 import '../app_toast.dart';
-import '../model_picker.dart';
 
 /// What the user can do after the model declined their message: edit it,
 /// send it to another model, or hand the session over to another agent.
@@ -59,7 +57,7 @@ class DeclinedMessageActions extends StatelessWidget {
             OutlinedButton.icon(
               style: style,
               key: const ValueKey('declined_handoff_button'),
-              onPressed: () => _handOff(context, cubit, entry, targets),
+              onPressed: () => _handOff(context, cubit, entry),
               icon: const Icon(Icons.swap_horiz, size: 16),
               label: Text(l.handoffConfirmAction),
             ),
@@ -159,29 +157,12 @@ class DeclinedMessageActions extends StatelessWidget {
     BuildContext context,
     ChatSessionCubit cubit,
     UserChatEntry entry,
-    List<Provider> targets,
   ) async {
     final screen = Scaffold.of(context).context;
-    Provider? target = targets.length == 1 ? targets.single : null;
-    if (target == null) {
-      await showModelPicker<Provider>(
-        context: context,
-        style: ModelPickerStyle.bottomSheet,
-        title: AppLocalizations.of(context).handoffConfirmAction,
-        values: targets,
-        selected: null,
-        label: (provider) => provider.label,
-        optionKey: (provider) => 'declined_handoff_${provider.value}',
-        onSelected: (provider) => target = provider,
-      );
-    }
-    final chosen = target;
-    if (chosen == null || !screen.mounted || cubit.isClosed) return;
     await handoffSessionFromScreen(
       screen,
       sessionId: cubit.sessionId,
       source: cubit.effectiveProvider,
-      target: chosen,
       instruction: entry.text,
     );
   }

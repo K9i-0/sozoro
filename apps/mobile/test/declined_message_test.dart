@@ -315,7 +315,7 @@ void main() {
     bridge.availableOptionalProviders = {Provider.copilot};
     await pump(tester);
     await tap(tester, handOff);
-    await tap(tester, find.byKey(const ValueKey('declined_handoff_codex')));
+    await tap(tester, find.byKey(const ValueKey('handoff_target_codex')));
     expect(find.text('Do it'), findsOneWidget);
     showCard.value = false;
     await tester.pumpAndSettle();

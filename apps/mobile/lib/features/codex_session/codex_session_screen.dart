@@ -51,6 +51,7 @@ import '../chat_session/widgets/chat_message_list.dart';
 import '../chat_session/widgets/fork_confirmation.dart';
 import '../chat_session/widgets/queued_input_panel.dart';
 import '../chat_session/widgets/session_inbox_panel.dart';
+import '../chat_session/widgets/usage_limit_panel.dart';
 import '../chat_session/widgets/reconnect_banner.dart';
 import '../chat_session/widgets/message_navigation.dart';
 import '../chat_session/widgets/session_approval_overlay.dart';
@@ -1316,14 +1317,12 @@ class _CodexChatBody extends HookWidget {
                         minHeight: 32,
                       ),
                       onSelected: (value) {
-                        final handoffTarget = handoffTargetFromMenuValue(value);
-                        if (handoffTarget != null) {
+                        if (value == handoffMenuValue) {
                           unawaited(
                             handoffSessionFromScreen(
                               context,
                               sessionId: sessionId,
                               source: Provider.codex,
-                              target: handoffTarget,
                             ),
                           );
                           return;
@@ -1452,7 +1451,7 @@ class _CodexChatBody extends HookWidget {
                             ),
                           if (effectiveProjectPath != null)
                             gitHubSessionMenuItem(context),
-                          ...handoffSessionMenuItems(
+                          ?handoffSessionMenuItem(
                             context,
                             sessionId: sessionId,
                             current: Provider.codex,
@@ -1727,6 +1726,10 @@ class _CodexChatBody extends HookWidget {
                         ? Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              UsageLimitPanel(
+                                sessionId: sessionId,
+                                provider: Provider.codex,
+                              ),
                               SessionInboxPanel(sessionId: sessionId),
                               if (queuedInput != null)
                                 SessionQueuedInputPanel(

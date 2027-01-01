@@ -15,10 +15,11 @@ import '../settings/state/settings_cubit.dart';
 import '../../widgets/app_toast.dart';
 import '../../widgets/new_session_sheet.dart';
 
-/// Session handoff: stop a session and continue its task in another agent.
+/// Session handoff: continue the task of a session in another agent.
 /// The Bridge does the work (`handoff_session`); see docs/session-handoff.md.
 
-const _handoffMenuValuePrefix = 'handoff:';
+/// Value of [handoffSessionMenuItem].
+const handoffMenuValue = 'handoff';
 
 /// Agents [current] can hand a session over to, in menu order.
 ///
@@ -65,40 +66,32 @@ List<Provider> sessionHandoffTargets(
   );
 }
 
-/// "Hand off to …" entries of a chat's overflow menu, one per other agent.
-List<PopupMenuItem<String>> handoffSessionMenuItems(
+/// The handoff entry of a chat's overflow menu, or null when there is no
+/// agent to hand the session over to. The dialog asks for the agent.
+PopupMenuItem<String>? handoffSessionMenuItem(
   BuildContext context, {
   required String sessionId,
   required Provider current,
 }) {
-  final l = AppLocalizations.of(context);
   final targets = sessionHandoffTargets(
     context,
     sessionId: sessionId,
     current: current,
   );
-  return [
-    for (final target in targets)
-      PopupMenuItem(
-        key: ValueKey('menu_handoff_${target.value}'),
-        value: '$_handoffMenuValuePrefix${target.value}',
-        child: ListTile(
-          leading: const Icon(Icons.swap_horiz, size: 20),
-          title: Text(l.handoffTo(target.label)),
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-        ),
-      ),
-  ];
+  if (targets.isEmpty) return null;
+  return PopupMenuItem(
+    key: const ValueKey('menu_handoff'),
+    value: handoffMenuValue,
+    child: ListTile(
+      leading: const Icon(Icons.swap_horiz, size: 20),
+      title: Text(AppLocalizations.of(context).handoffToOtherAgent),
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+    ),
+  );
 }
 
-/// The agent a menu value of [handoffSessionMenuItems] stands for.
-Provider? handoffTargetFromMenuValue(String value) {
-  if (!value.startsWith(_handoffMenuValuePrefix)) return null;
-  return Provider.fromValue(value.substring(_handoffMenuValuePrefix.length));
-}
-
-/// Confirm and request the handoff of [sessionId] from [source] to [target].
+/// Ask how to hand over [sessionId] from [source], and request it.
 /// The dialog starts with [instruction].
 ///
 /// The Bridge answers with `session_created` carrying `handoff`; the chat
@@ -107,17 +100,28 @@ Future<void> handoffSessionFromScreen(
   BuildContext context, {
   required String sessionId,
   required Provider source,
-  required Provider target,
   String instruction = '',
 }) async {
-  final edited = await showHandoffDialog(
+  final targets = sessionHandoffTargets(
+    context,
+    sessionId: sessionId,
+    current: source,
+  );
+  if (targets.isEmpty) return;
+  final bridge = context.read<BridgeService>();
+  final session = bridge.sessions.where((s) => s.id == sessionId).firstOrNull;
+  final canKeepSource = bridge.supportsHandoffKeepSource;
+  final choice = await showHandoffDialog(
     context,
     source: source,
-    target: target,
+    targets: targets,
     instruction: instruction,
+    canKeepSource: canKeepSource,
+    keepSource: session?.usageLimit?.isActive(DateTime.now()) ?? false,
+    hasQueuedMessage: canKeepSource && session?.queuedInput != null,
   );
-  if (edited == null || !context.mounted) return;
-  final bridge = context.read<BridgeService>();
+  if (choice == null || !context.mounted) return;
+  final target = choice.target;
   final start = await rememberedStartOptions(
     target,
     acpPermissionModes: acpStartPermissionModes(bridge, target),
@@ -126,12 +130,19 @@ Future<void> handoffSessionFromScreen(
   if (!context.mounted) return;
   // The agent can be turned off, or its CLI removed, while the dialog is open.
   if (!checkSessionProviderAvailability(context, bridge, target)) return;
+  // Without the capability the request would stop the session. It is also
+  // gone while disconnected, when the request would wait and be sent later.
+  if (choice.keepSource && !bridge.supportsHandoffKeepSource) {
+    AppToast.of(context).show(AppLocalizations.of(context).reconnecting);
+    return;
+  }
   bridge.send(
     ClientMessage.handoffSession(
       sessionId,
       target: target,
-      instruction: edited.trim(),
+      instruction: choice.instruction.trim(),
       start: start,
+      keepSource: choice.keepSource,
     ),
   );
   final l = AppLocalizations.of(context);
@@ -161,33 +172,57 @@ Future<Map<String, dynamic>?> rememberedStartOptions(
   return jsonDecode(message.toJson()) as Map<String, dynamic>;
 }
 
-/// Returns the instruction for the target (empty to continue the task), or
-/// null when the dialog was cancelled.
-Future<String?> showHandoffDialog(
+/// What the user chose in the handoff dialog.
+typedef HandoffChoice = ({
+  Provider target,
+  bool keepSource,
+
+  /// Empty to continue the task.
+  String instruction,
+});
+
+/// Asks for the agent, the way to hand over and an instruction. Returns null
+/// when the dialog was cancelled.
+///
+/// [canKeepSource] offers to leave the session open, chosen at first with
+/// [keepSource].
+Future<HandoffChoice?> showHandoffDialog(
   BuildContext context, {
   required Provider source,
-  required Provider target,
+  required List<Provider> targets,
   String instruction = '',
+  bool canKeepSource = false,
+  bool keepSource = false,
+  bool hasQueuedMessage = false,
 }) {
-  return showDialog<String>(
+  return showDialog<HandoffChoice>(
     context: context,
     builder: (ctx) => _HandoffDialog(
       source: source,
-      target: target,
+      targets: targets,
       instruction: instruction,
+      canKeepSource: canKeepSource,
+      keepSource: canKeepSource && keepSource,
+      hasQueuedMessage: hasQueuedMessage,
     ),
   );
 }
 
 class _HandoffDialog extends StatefulWidget {
   final Provider source;
-  final Provider target;
+  final List<Provider> targets;
   final String instruction;
+  final bool canKeepSource;
+  final bool keepSource;
+  final bool hasQueuedMessage;
 
   const _HandoffDialog({
     required this.source,
-    required this.target,
+    required this.targets,
     required this.instruction,
+    required this.canKeepSource,
+    required this.keepSource,
+    required this.hasQueuedMessage,
   });
 
   @override
@@ -196,6 +231,10 @@ class _HandoffDialog extends StatefulWidget {
 
 class _HandoffDialogState extends State<_HandoffDialog> {
   late final _controller = TextEditingController(text: widget.instruction);
+  late Provider? _target = widget.targets.length == 1
+      ? widget.targets.single
+      : null;
+  late bool _keepSource = widget.keepSource;
 
   @override
   void dispose() {
@@ -206,31 +245,95 @@ class _HandoffDialogState extends State<_HandoffDialog> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final target = widget.target.label;
+    final theme = Theme.of(context);
+    final target = _target;
+    final labelStyle = theme.textTheme.labelMedium;
+    final noteStyle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     return AlertDialog(
       key: const ValueKey('handoff_dialog'),
-      title: Text(l.handoffTo(target)),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(l.handoffConfirmBody(widget.source.label, target)),
-            const SizedBox(height: 16),
-            Text(
-              l.handoffInstructionLabel(target),
-              style: Theme.of(context).textTheme.labelMedium,
-            ),
-            const SizedBox(height: 6),
-            TextField(
-              key: const ValueKey('handoff_instruction_field'),
-              controller: _controller,
-              minLines: 1,
-              maxLines: 4,
-              textInputAction: TextInputAction.newline,
-              decoration: InputDecoration(hintText: l.handoffInstructionHint),
-            ),
-          ],
+      title: Text(l.handoffToOtherAgent),
+      content: SizedBox(
+        width: 400,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l.handoffTargetLabel, style: labelStyle),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final provider in widget.targets)
+                    ChoiceChip(
+                      key: ValueKey('handoff_target_${provider.value}'),
+                      label: Text(provider.label),
+                      selected: provider == target,
+                      onSelected: (_) => setState(() => _target = provider),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              if (widget.canKeepSource) ...[
+                Text(l.handoffMethodLabel, style: labelStyle),
+                RadioGroup<bool>(
+                  groupValue: _keepSource,
+                  onChanged: (value) =>
+                      setState(() => _keepSource = value ?? _keepSource),
+                  child: Column(
+                    children: [
+                      RadioListTile<bool>(
+                        key: const ValueKey('handoff_with_note'),
+                        value: false,
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(l.handoffWithNote),
+                        subtitle: Text(
+                          l.handoffWithNoteBody(widget.source.label),
+                        ),
+                      ),
+                      RadioListTile<bool>(
+                        key: const ValueKey('handoff_keep_source'),
+                        value: true,
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(l.handoffKeepSource),
+                        subtitle: Text(l.handoffKeepSourceBody),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ] else ...[
+                Text(
+                  l.handoffWithNoteBody(widget.source.label),
+                  style: noteStyle,
+                ),
+                const SizedBox(height: 4),
+              ],
+              Text(
+                [
+                  l.handoffSameDirectory,
+                  if (widget.hasQueuedMessage) l.handoffQueuedMessage,
+                ].join('\n'),
+                style: noteStyle,
+              ),
+              const SizedBox(height: 16),
+              Text(l.handoffInstructionLabel, style: labelStyle),
+              const SizedBox(height: 6),
+              TextField(
+                key: const ValueKey('handoff_instruction_field'),
+                controller: _controller,
+                minLines: 1,
+                maxLines: 4,
+                textInputAction: TextInputAction.newline,
+                decoration: InputDecoration(hintText: l.handoffInstructionHint),
+              ),
+            ],
+          ),
         ),
       ),
       actions: [
@@ -240,7 +343,13 @@ class _HandoffDialogState extends State<_HandoffDialog> {
         ),
         FilledButton(
           key: const ValueKey('handoff_confirm_button'),
-          onPressed: () => Navigator.pop(context, _controller.text),
+          onPressed: target == null
+              ? null
+              : () => Navigator.pop(context, (
+                  target: target,
+                  keepSource: _keepSource,
+                  instruction: _controller.text,
+                )),
           child: Text(l.handoffConfirmAction),
         ),
       ],
@@ -248,7 +357,7 @@ class _HandoffDialogState extends State<_HandoffDialog> {
   }
 }
 
-/// Replace the chat of the stopped source session with the session that
+/// Replace the chat of the source session with the session that
 /// continues it. The provider differs, so the screen itself is replaced
 /// rather than switched in place.
 ///

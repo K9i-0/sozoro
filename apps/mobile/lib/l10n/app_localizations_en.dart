@@ -4540,18 +4540,45 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modelPickerStylePopupMenu => 'Menu';
 
   @override
-  String handoffTo(String agent) {
-    return 'Hand off to $agent';
+  String get handoffToOtherAgent => 'Hand off to another AI tool';
+
+  @override
+  String get handoffTargetLabel => 'Hand off to';
+
+  @override
+  String get handoffMethodLabel => 'How';
+
+  @override
+  String get handoffWithNote => 'Write a handoff note';
+
+  @override
+  String handoffWithNoteBody(String source) {
+    return '$source sums up the work first. This session then stops.';
   }
 
   @override
-  String handoffConfirmBody(String source, String agent) {
-    return '$source writes a handoff note, then this session stops and $agent continues in the same directory. A running turn is interrupted.';
-  }
+  String get handoffKeepSource => 'Hand off the conversation as is';
 
   @override
-  String handoffInstructionLabel(String agent) {
-    return 'Instruction for $agent (optional)';
+  String get handoffKeepSourceBody =>
+      'Works at the usage limit too. This session stays open.';
+
+  @override
+  String get handoffSameDirectory =>
+      'The new session continues in the same directory. A running turn is interrupted.';
+
+  @override
+  String get handoffQueuedMessage => 'The waiting message is handed off too.';
+
+  @override
+  String get handoffInstructionLabel => 'Instruction (optional)';
+
+  @override
+  String get usageLimitReached => 'Usage limit reached';
+
+  @override
+  String usageLimitReachedUntil(String time) {
+    return 'Usage limit reached · resets $time';
   }
 
   @override

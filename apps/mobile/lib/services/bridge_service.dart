@@ -797,6 +797,10 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsSessionHandoff =>
       _protocolCapabilities.contains('session_handoff_v1');
 
+  /// Whether a handoff can leave the session open (`keepSource`).
+  bool get supportsHandoffKeepSource =>
+      _protocolCapabilities.contains('session_handoff_keep_source_v1');
+
   /// Whether the Bridge lets its agent sessions message each other, so a
   /// session can be named in a prompt (docs/session-messaging.md).
   bool get supportsSessionMessaging =>

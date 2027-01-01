@@ -4402,18 +4402,44 @@ class AppLocalizationsKo extends AppLocalizations {
   String get modelPickerStylePopupMenu => '메뉴';
 
   @override
-  String handoffTo(String agent) {
-    return '$agent에 인계';
+  String get handoffToOtherAgent => '다른 AI 도구에 인계';
+
+  @override
+  String get handoffTargetLabel => '인계 대상';
+
+  @override
+  String get handoffMethodLabel => '인계 방법';
+
+  @override
+  String get handoffWithNote => '메모를 작성하고 인계';
+
+  @override
+  String handoffWithNoteBody(String source) {
+    return '$source가 작업 내용을 정리한 뒤 인계합니다. 원래 세션은 중지됩니다.';
   }
 
   @override
-  String handoffConfirmBody(String source, String agent) {
-    return '$source가 인계 메모를 작성한 뒤 이 세션을 중지하고, $agent가 같은 디렉터리에서 작업을 이어갑니다. 실행 중인 턴은 중단됩니다.';
-  }
+  String get handoffKeepSource => '현재 대화 그대로 인계';
 
   @override
-  String handoffInstructionLabel(String agent) {
-    return '$agent에 전달할 지시 (선택)';
+  String get handoffKeepSourceBody => '사용 한도에 도달해도 쓸 수 있습니다. 원래 세션은 유지됩니다.';
+
+  @override
+  String get handoffSameDirectory =>
+      '새 세션이 같은 디렉터리에서 작업을 이어갑니다. 실행 중인 턴은 중단됩니다.';
+
+  @override
+  String get handoffQueuedMessage => '전송 대기 중인 메시지도 인계합니다.';
+
+  @override
+  String get handoffInstructionLabel => '지시 (선택)';
+
+  @override
+  String get usageLimitReached => '사용 한도에 도달했습니다';
+
+  @override
+  String usageLimitReachedUntil(String time) {
+    return '사용 한도에 도달했습니다 · $time 해제';
   }
 
   @override

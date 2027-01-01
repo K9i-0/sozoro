@@ -667,16 +667,13 @@ void main() {
         ),
       ),
     );
-    List<String?> targets(String id) => handoffSessionMenuItems(
-      context,
-      sessionId: id,
-      current: Provider.codex,
-    ).map((item) => item.value).toList();
-    expect(targets('one-folder'), contains('handoff:copilot'));
-    expect(targets('extra-folder'), isNot(contains('handoff:copilot')));
-    expect(targets('extra-folder'), contains('handoff:claude'));
+    List<Provider> targets(String id) =>
+        sessionHandoffTargets(context, sessionId: id, current: Provider.codex);
+    expect(targets('one-folder'), contains(Provider.copilot));
+    expect(targets('extra-folder'), isNot(contains(Provider.copilot)));
+    expect(targets('extra-folder'), contains(Provider.claude));
     fake.takesFolders = true;
-    expect(targets('extra-folder'), contains('handoff:copilot'));
+    expect(targets('extra-folder'), contains(Provider.copilot));
   });
 
   testWidgets('is not handed a session once it was turned off', (tester) async {
@@ -686,16 +683,18 @@ void main() {
     await tester.pumpWidget(
       RepositoryProvider<BridgeService>.value(
         value: fake,
-        child: _app(
-          Builder(
-            builder: (context) => TextButton(
-              onPressed: () => handoffSessionFromScreen(
-                context,
-                sessionId: 'one-folder',
-                source: Provider.codex,
-                target: Provider.copilot,
+        child: BlocProvider.value(
+          value: settings,
+          child: _app(
+            Builder(
+              builder: (context) => TextButton(
+                onPressed: () => handoffSessionFromScreen(
+                  context,
+                  sessionId: 'one-folder',
+                  source: Provider.codex,
+                ),
+                child: const Text('Hand over'),
               ),
-              child: const Text('Hand over'),
             ),
           ),
         ),
@@ -704,6 +703,8 @@ void main() {
     Future<void> handOver({required bool turnOff}) async {
       await tester.tap(find.text('Hand over'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('handoff_target_copilot')));
+      await tester.pump();
       if (turnOff) settings.setAgentEnabled(Provider.copilot, false);
       await tester.tap(find.byKey(const ValueKey('handoff_confirm_button')));
       await tester.pump(const Duration(seconds: 1));

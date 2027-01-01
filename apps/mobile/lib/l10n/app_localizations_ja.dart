@@ -4369,18 +4369,44 @@ class AppLocalizationsJa extends AppLocalizations {
   String get modelPickerStylePopupMenu => 'メニュー';
 
   @override
-  String handoffTo(String agent) {
-    return '$agentに引き継ぐ';
+  String get handoffToOtherAgent => '別のAIツールに引き継ぐ';
+
+  @override
+  String get handoffTargetLabel => '引き継ぎ先';
+
+  @override
+  String get handoffMethodLabel => '引き継ぎ方';
+
+  @override
+  String get handoffWithNote => 'メモを書いて引き継ぐ';
+
+  @override
+  String handoffWithNoteBody(String source) {
+    return '$sourceが作業内容をまとめてから引き継ぎます。元のセッションは停止します。';
   }
 
   @override
-  String handoffConfirmBody(String source, String agent) {
-    return '$sourceが引き継ぎメモを書いたあと、このセッションを停止し、$agentが同じディレクトリで続きを行います。実行中のターンは中断されます。';
-  }
+  String get handoffKeepSource => '今の会話のまま引き継ぐ';
 
   @override
-  String handoffInstructionLabel(String agent) {
-    return '$agentへの指示（任意）';
+  String get handoffKeepSourceBody => '利用上限中でも使えます。元のセッションは残ります。';
+
+  @override
+  String get handoffSameDirectory =>
+      '新しいセッションが同じディレクトリで続きを行います。実行中のターンは中断されます。';
+
+  @override
+  String get handoffQueuedMessage => '送信待ちのメッセージも引き継ぎます。';
+
+  @override
+  String get handoffInstructionLabel => '指示（任意）';
+
+  @override
+  String get usageLimitReached => '利用上限に達しました';
+
+  @override
+  String usageLimitReachedUntil(String time) {
+    return '利用上限に達しました · $time に解除';
   }
 
   @override

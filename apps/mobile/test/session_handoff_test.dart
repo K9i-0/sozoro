@@ -1,6 +1,11 @@
 import 'dart:convert';
 
 import 'package:ccpocket/features/chat_session/session_handoff.dart';
+import 'package:ccpocket/features/chat_session/widgets/usage_limit_panel.dart';
+import 'package:ccpocket/features/settings/state/settings_cubit.dart';
+import 'package:ccpocket/providers/bridge_cubits.dart';
+import 'package:ccpocket/services/bridge_service.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:ccpocket/features/session_list/services/session_start_defaults_store.dart';
 import 'package:ccpocket/l10n/app_localizations.dart';
 import 'package:ccpocket/l10n/app_localizations_delegates.dart';
@@ -73,6 +78,16 @@ void main() {
           'sessionId': 's1',
           'targetProvider': 'codex',
         },
+      );
+      expect(
+        jsonDecode(
+          ClientMessage.handoffSession(
+            's1',
+            target: Provider.codex,
+            keepSource: true,
+          ).toJson(),
+        ),
+        containsPair('keepSource', true),
       );
     });
 
@@ -224,18 +239,6 @@ void main() {
     });
   });
 
-  group('menu values', () {
-    test('round-trip through handoffTargetFromMenuValue', () {
-      expect(handoffTargetFromMenuValue('handoff:codex'), Provider.codex);
-      expect(
-        handoffTargetFromMenuValue('handoff:antigravity'),
-        Provider.antigravity,
-      );
-      expect(handoffTargetFromMenuValue('gallery'), isNull);
-      expect(handoffTargetFromMenuValue('handoff:unknown'), isNull);
-    });
-  });
-
   group('HandoffMessage.parse', () {
     test('reads the first prompt of the continuing session', () {
       final handoff = HandoffMessage.parse(_prompt)!;
@@ -295,11 +298,34 @@ void main() {
     });
   });
 
-  group('showHandoffDialog', () {
-    late String? result;
+  test('the usage limit of a session ends at its reset time', () {
+    SessionUsageLimit? limit(Object? json) => SessionInfo.fromJson({
+      'id': 's1',
+      'projectPath': '/p',
+      'usageLimit': ?json,
+    }).usageLimit;
+    final now = DateTime.utc(2027, 1, 1, 12);
+    expect(limit(null), isNull);
+    expect(limit(<String, dynamic>{})!.isActive(now), isTrue);
+    expect(limit({'resetAt': '2027-01-01T13:00:00Z'})!.isActive(now), isTrue);
+    expect(limit({'resetAt': '2027-01-01T11:00:00Z'})!.isActive(now), isFalse);
+  });
 
-    Future<void> open(WidgetTester tester) async {
-      result = 'unset';
+  group('showHandoffDialog', () {
+    HandoffChoice? result;
+    var closed = false;
+    final confirm = find.byKey(const ValueKey('handoff_confirm_button'));
+    final keep = find.byKey(const ValueKey('handoff_keep_source'));
+
+    Future<void> open(
+      WidgetTester tester, {
+      List<Provider> targets = const [Provider.codex],
+      bool canKeepSource = true,
+      bool keepSource = false,
+      bool hasQueuedMessage = false,
+    }) async {
+      result = null;
+      closed = false;
       await tester.pumpWidget(
         _wrap(
           Builder(
@@ -308,8 +334,12 @@ void main() {
                 result = await showHandoffDialog(
                   context,
                   source: Provider.claude,
-                  target: Provider.codex,
+                  targets: targets,
+                  canKeepSource: canKeepSource,
+                  keepSource: keepSource,
+                  hasQueuedMessage: hasQueuedMessage,
                 );
+                closed = true;
               },
               child: const Text('open'),
             ),
@@ -320,39 +350,176 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('explains the handoff and returns the instruction', (
+    testWidgets('returns the only agent, the note and the instruction', (
       tester,
     ) async {
       await open(tester);
-      expect(find.text('Hand off to Codex'), findsOneWidget);
-      expect(
-        find.textContaining('Claude writes a handoff note'),
-        findsOneWidget,
-      );
-
+      expect(find.textContaining('waiting message'), findsNothing);
       await tester.enterText(
         find.byKey(const ValueKey('handoff_instruction_field')),
         'Only the tests',
       );
-      await tester.tap(find.byKey(const ValueKey('handoff_confirm_button')));
+      await tester.tap(confirm);
       await tester.pumpAndSettle();
-      expect(result, 'Only the tests');
+      expect(result, (
+        target: Provider.codex,
+        keepSource: false,
+        instruction: 'Only the tests',
+      ));
     });
 
-    testWidgets('returns an empty instruction when none is typed', (
+    testWidgets('waits for a choice between several agents', (tester) async {
+      await open(tester, targets: const [Provider.codex, Provider.antigravity]);
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.tap(
+        find.byKey(const ValueKey('handoff_target_antigravity')),
+      );
+      await tester.pump();
+      await tester.tap(keep);
+      await tester.pump();
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(result, (
+        target: Provider.antigravity,
+        keepSource: true,
+        instruction: '',
+      ));
+    });
+
+    testWidgets('starts with the open session at the usage limit', (
       tester,
     ) async {
-      await open(tester);
-      await tester.tap(find.byKey(const ValueKey('handoff_confirm_button')));
+      await open(tester, keepSource: true, hasQueuedMessage: true);
+      expect(find.textContaining('waiting message'), findsOneWidget);
+      await tester.tap(confirm);
       await tester.pumpAndSettle();
-      expect(result, '');
+      expect(result!.keepSource, isTrue);
+    });
+
+    testWidgets('an older Bridge can only stop the session', (tester) async {
+      await open(tester, canKeepSource: false, keepSource: true);
+      expect(keep, findsNothing);
+      expect(find.textContaining('This session then stops'), findsOneWidget);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(result!.keepSource, isFalse);
     });
 
     testWidgets('returns null when cancelled', (tester) async {
       await open(tester);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
+      expect(closed, isTrue);
       expect(result, isNull);
     });
   });
+
+  group('UsageLimitPanel', () {
+    late _LimitBridge bridge;
+    late SettingsCubit settings;
+
+    Future<void> pump(WidgetTester tester, SessionUsageLimit? limit) async {
+      SharedPreferences.setMockInitialValues({});
+      bridge = _LimitBridge([
+        SessionInfo(
+          id: 's1',
+          provider: 'claude',
+          projectPath: '/p',
+          status: 'idle',
+          createdAt: '',
+          lastActivityAt: '',
+          usageLimit: limit,
+        ),
+      ]);
+      addTearDown(bridge.dispose);
+      settings = SettingsCubit(await SharedPreferences.getInstance());
+      addTearDown(settings.close);
+      final sessions = ActiveSessionsCubit(
+        bridge.sessions,
+        const Stream.empty(),
+      );
+      addTearDown(sessions.close);
+      await tester.pumpWidget(
+        RepositoryProvider<BridgeService>.value(
+          value: bridge,
+          child: MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: settings),
+              BlocProvider.value(value: sessions),
+            ],
+            child: _wrap(
+              const UsageLimitPanel(sessionId: 's1', provider: Provider.claude),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final panel = find.byKey(const ValueKey('usage_limit_panel'));
+
+    testWidgets('hands over and leaves the session open', (tester) async {
+      await pump(tester, const SessionUsageLimit());
+      expect(find.text('Usage limit reached'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('usage_limit_handoff_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('handoff_target_codex')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('handoff_confirm_button')));
+      await tester.pump(const Duration(seconds: 1));
+      final sent = bridge.sent.single;
+      expect(sent['targetProvider'], 'codex');
+      expect(sent['keepSource'], isTrue);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('sends nothing that would stop the session when the Bridge '
+        'went away', (tester) async {
+      await pump(tester, const SessionUsageLimit());
+      await tester.tap(
+        find.byKey(const ValueKey('usage_limit_handoff_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('handoff_target_codex')));
+      await tester.pump();
+      bridge.keepSource = false;
+      await tester.tap(find.byKey(const ValueKey('handoff_confirm_button')));
+      await tester.pump(const Duration(seconds: 1));
+      expect(bridge.sent, isEmpty);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('is hidden without a limit and after its reset', (
+      tester,
+    ) async {
+      await pump(tester, null);
+      expect(panel, findsNothing);
+      await pump(
+        tester,
+        SessionUsageLimit(
+          resetAt: DateTime.now().subtract(const Duration(minutes: 1)),
+        ),
+      );
+      expect(panel, findsNothing);
+    });
+  });
+}
+
+class _LimitBridge extends BridgeService {
+  _LimitBridge(this._sessions);
+
+  final List<SessionInfo> _sessions;
+  final sent = <Map<String, dynamic>>[];
+  bool keepSource = true;
+
+  @override
+  List<SessionInfo> get sessions => _sessions;
+  @override
+  bool get supportsSessionHandoff => true;
+  @override
+  bool get supportsHandoffKeepSource => keepSource;
+  @override
+  void send(ClientMessage message) =>
+      sent.add(jsonDecode(message.toJson()) as Map<String, dynamic>);
 }

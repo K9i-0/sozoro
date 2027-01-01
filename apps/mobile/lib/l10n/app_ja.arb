@@ -1897,29 +1897,28 @@
   "settingsModelPickerStyleSubtitle": "モデル名をタップしたときの表示方法。メニューにするとシートを重ねずその場で選べます。",
   "modelPickerStyleBottomSheet": "シート",
   "modelPickerStylePopupMenu": "メニュー",
-  "handoffTo": "{agent}に引き継ぐ",
-  "@handoffTo": {
-    "placeholders": {
-      "agent": {
-        "type": "String"
-      }
-    }
-  },
-  "handoffConfirmBody": "{source}が引き継ぎメモを書いたあと、このセッションを停止し、{agent}が同じディレクトリで続きを行います。実行中のターンは中断されます。",
-  "@handoffConfirmBody": {
+  "handoffToOtherAgent": "別のAIツールに引き継ぐ",
+  "handoffTargetLabel": "引き継ぎ先",
+  "handoffMethodLabel": "引き継ぎ方",
+  "handoffWithNote": "メモを書いて引き継ぐ",
+  "handoffWithNoteBody": "{source}が作業内容をまとめてから引き継ぎます。元のセッションは停止します。",
+  "@handoffWithNoteBody": {
     "placeholders": {
       "source": {
         "type": "String"
-      },
-      "agent": {
-        "type": "String"
       }
     }
   },
-  "handoffInstructionLabel": "{agent}への指示（任意）",
-  "@handoffInstructionLabel": {
+  "handoffKeepSource": "今の会話のまま引き継ぐ",
+  "handoffKeepSourceBody": "利用上限中でも使えます。元のセッションは残ります。",
+  "handoffSameDirectory": "新しいセッションが同じディレクトリで続きを行います。実行中のターンは中断されます。",
+  "handoffQueuedMessage": "送信待ちのメッセージも引き継ぎます。",
+  "handoffInstructionLabel": "指示（任意）",
+  "usageLimitReached": "利用上限に達しました",
+  "usageLimitReachedUntil": "利用上限に達しました · {time} に解除",
+  "@usageLimitReachedUntil": {
     "placeholders": {
-      "agent": {
+      "time": {
         "type": "String"
       }
     }
