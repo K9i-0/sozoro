@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.259.0] - 2027-01-01
+
+### Added
+
+- The commands, skills, apps and plugins you use most now come first in the composer's suggestions, shared across your devices. Requires Bridge 1.175.0 or later.
+
+### Changed
+
+- Photos and files sent without a text no longer get "What is in this image?" added to them, so the agent goes on with the conversation. Requires Bridge 1.175.0 or later (#441).
+- Updated `expectedBridgeVersion` to `1.175.0`.
+
 ## [1.258.0] - 2027-01-01
 
 ### Added
