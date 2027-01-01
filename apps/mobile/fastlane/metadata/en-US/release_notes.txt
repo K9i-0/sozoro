@@ -1,3 +1,7 @@
+• Pair by scanning a one-time QR code in Sozoro. Confirm the SSH host key on first use.
+• Review Claude project settings, cross-project worker launches and worker policy changes before allowing them.
+• Expand long commands before approval. Choose which sites may load Markdown images automatically.
+• Local settings are restored when you switch back to a Bridge.
 • Scroll up to read messages from before context compaction. In Message History, you can edit older messages, rewind, or start a new branch.
 • Long chats open at the latest messages and load earlier ones as you scroll.
 • Reopened chats show cached messages right away. A loading indicator appears when history takes time to arrive.
@@ -8,4 +12,4 @@
 • Declined message? Edit, switch models, or hand off.
 • Open sub-agent conversations.
 • Commands and skills you use most come first.
-Requires Bridge 1.176.0 or later.
+Update to Bridge 1.179.0 for pairing and approval features.
