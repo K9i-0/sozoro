@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.260.0] - 2027-01-01
+
+### Added
+
+- Hand a session off as it is and keep it open, even at its usage limit. A message waiting to be sent moves to the new session. Requires Bridge 1.176.0 or later.
+- At the usage limit, the chat shows when it resets and a button to hand off. Requires Bridge 1.176.0 or later.
+
+### Changed
+
+- The chat menu has one entry, "Hand off to another AI tool", and you choose the tool in the dialog.
+- Updated `expectedBridgeVersion` to `1.176.0`.
+
 ## [1.259.0] - 2027-01-01
 
 ### Added
