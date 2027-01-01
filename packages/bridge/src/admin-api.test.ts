@@ -144,7 +144,7 @@ describe("handleAdminRequest", () => {
     expect(ticket.secret).toMatch(/^[\w-]{22}$/);
     expect(
       (await call("GET", `/admin/pairing/requests?ticket=${ticket.id}`)).json(),
-    ).toEqual({ requests: [], ticketRedeemed: false });
+    ).toEqual({ requests: [], ticket: "active" });
     const wrong = await call("POST", "/admin/pairing/approve", { code: "123456" });
     expect([wrong.status, wrong.json().error]).toEqual([409, "code_mismatch"]);
     expect((await call("POST", "/admin/pairing/approve", {})).status).toBe(400);

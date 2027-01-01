@@ -272,7 +272,7 @@ async function routePairing(
     const ticket = url.searchParams.get("ticket");
     sendJson(res, 200, {
       requests: pairing.pending(),
-      ticketRedeemed: ticket !== null && pairing.ticketRedeemed(ticket),
+      ...(ticket === null ? {} : { ticket: pairing.ticketStatus(ticket) }),
     });
     return;
   }

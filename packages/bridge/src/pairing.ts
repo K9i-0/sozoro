@@ -245,9 +245,12 @@ export class PairingManager {
     return { id, secret: secret.toString("base64url"), expiresAt };
   }
 
-  /** Whether a device has used the ticket. False for an unknown one. */
-  ticketRedeemed(id: string): boolean {
-    return this.tickets.get(id)?.redeemed !== undefined;
+  /** `unknown` also covers tickets that expired or predate a restart. */
+  ticketStatus(id: string): "active" | "redeemed" | "unknown" {
+    this.expire();
+    const ticket = this.tickets.get(id);
+    if (!ticket) return "unknown";
+    return ticket.redeemed ? "redeemed" : "active";
   }
 
   redeem(body: Record<string, unknown>): { bridgeKey: string; box: string } {

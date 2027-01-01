@@ -147,7 +147,7 @@ describe("tickets", () => {
       raw(result.bridgeKey),
     );
     expect(openBox(key, result.box)).toEqual({ apiKey: KEY });
-    expect(manager.ticketRedeemed(ticket.id)).toBe(true);
+    expect(manager.ticketStatus(ticket.id)).toBe("redeemed");
   });
 
   it("works for one device, which may repeat a lost answer", () => {
@@ -167,7 +167,7 @@ describe("tickets", () => {
         manager.redeem({ ...body, proof: randomBytes(32).toString("base64url") }),
       ),
     ).toBe("ticket_invalid");
-    expect(manager.ticketRedeemed(ticket.id)).toBe(false);
+    expect(manager.ticketStatus(ticket.id)).toBe("active");
     expect(answer().box).toBeTruthy();
   });
 
@@ -175,6 +175,7 @@ describe("tickets", () => {
     const { manager, advance } = setup();
     const ticket = manager.createTicket();
     advance(TICKET_TTL_MS);
+    expect(manager.ticketStatus(ticket.id)).toBe("unknown");
     expect(errorCode(redeem(manager, ticket.secret).answer)).toBe("ticket_invalid");
   });
 
