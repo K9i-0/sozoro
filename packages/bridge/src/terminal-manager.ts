@@ -224,6 +224,60 @@ export function trimReplayBuffer(current: string, maxBytes: number): string {
   return trimmed;
 }
 
+/** Reports are short; the longest lists the tab stops of a wide terminal. */
+const TERMINAL_QUERY_REPLY_MAX_LENGTH = 4096;
+
+/**
+ * The reports an emulator sends back when a program asks about the terminal,
+ * one per message. Each has a fixed shape made of digits, hex digits and a
+ * few punctuation marks, and no control character other than the ESC of its
+ * introducer and terminator. Keep in sync with `isTerminalQueryReply` in the
+ * app's `terminal_cubit.dart`.
+ */
+const TERMINAL_QUERY_REPLY_PATTERNS: readonly RegExp[] = [
+  // Device attributes (DA1, DA2), device status, cursor position.
+  /^\x1b\[[?>][0-9;]*c$/,
+  /^\x1b\[\??[0-9;]*[nR]$/,
+  // Mode state (DECRPM), keyboard protocol flags.
+  /^\x1b\[\??[0-9;]*\$y$/,
+  /^\x1b\[\?[0-9]*u$/,
+  // Text area, cell and window size, macro space.
+  /^\x1b\[[0-9;]*t$/,
+  /^\x1b\[[0-9;]*"w$/,
+  /^\x1b\[[0-9;]*\*\{$/,
+  // Focus state, sent when a program turns focus reporting on.
+  /^\x1b\[[IO]$/,
+  // Unit ID (DA3), emulator name and version (XTVERSION).
+  /^\x1bP!\|[0-9A-Fa-f]*\x1b\\$/,
+  /^\x1bP>\|[0-9A-Za-z ._()+-]{0,64}\x1b\\$/,
+  // Setting (DECRQSS), terminfo capability in hex (XTGETTCAP).
+  /^\x1bP[01]\$r(?:[<=>?]?[0-9:;]*[ -/]{0,2}[@-~])?\x1b\\$/,
+  /^\x1bP[01]\+r[0-9A-Fa-f]*(?:=[0-9A-Fa-f]*)?\x1b\\$/,
+  // Rectangle checksum, terminal state, cursor information, tab stops.
+  /^\x1bP[0-9]*!~[0-9A-Fa-f]*\x1b\\$/,
+  /^\x1bP1\$s\x1b\\$/,
+  /^\x1bP1\$u[0-9;@-O]*\x1b\\$/,
+  /^\x1bP2\$u[0-9/]*\x1b\\$/,
+  // Palette and dynamic colours (OSC 4, 5, 10-19), iTerm2 cell size.
+  /^\x1b\][0-9]+(?:;[0-9]+)?;rgb:[0-9A-Fa-f]{1,4}\/[0-9A-Fa-f]{1,4}\/[0-9A-Fa-f]{1,4}\x1b\\$/,
+  /^\x1b\]1337;ReportCellSize=[0-9.;]*\x1b\\$/,
+];
+
+/**
+ * Whether [data] is a report that may be written to the PTY as an emulator's
+ * answer (`terminal_input` with `reply`).
+ *
+ * An emulator answers whatever the output asks, and output is not trusted: a
+ * file shown with `cat` or the output of a remote command can ask too. Some
+ * emulators answer with text the output chose (the window title to
+ * `CSI 21 t`, a variable, the bytes of a preferred character set), which the
+ * shell would then read as typing. Only reports with a fixed shape pass.
+ */
+export function isTerminalQueryReply(data: string): boolean {
+  if (data.length > TERMINAL_QUERY_REPLY_MAX_LENGTH) return false;
+  return TERMINAL_QUERY_REPLY_PATTERNS.some((pattern) => pattern.test(data));
+}
+
 function resolveDarwinSpawnHelperPath(): string | null {
   if (process.platform !== "darwin") return null;
   try {
@@ -705,6 +759,8 @@ export class TerminalManager<TSubscriber = unknown> {
    * device attributes or cursor position query). It is not typing, so it
    * changes nothing, and only the client in control answers: with two
    * emulators attached the program would otherwise get every answer twice.
+   * An answer that is not a known report is dropped, see
+   * [isTerminalQueryReply].
    */
   write(
     terminalId: string,
@@ -714,6 +770,7 @@ export class TerminalManager<TSubscriber = unknown> {
   ): boolean {
     const entry = this.terminals.get(terminalId);
     if (!entry || entry.exited) return false;
+    if (reply && !isTerminalQueryReply(data)) return false;
     if (subscriber !== undefined && entry.subscribers.has(subscriber)) {
       if (reply) {
         if (entry.activeSubscriber !== subscriber) return false;

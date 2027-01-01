@@ -97,6 +97,59 @@ String applyTerminalModifiers(
   return alt ? '\x1b$mapped' : mapped;
 }
 
+/// Reports are short; the longest lists the tab stops of a wide terminal.
+const _terminalQueryReplyMaxLength = 4096;
+
+/// The reports the emulator sends back when a program asks about the
+/// terminal, one per call. Each has a fixed shape made of digits, hex digits
+/// and a few punctuation marks, and no control character other than the ESC
+/// of its introducer and terminator. Keep in sync with `isTerminalQueryReply`
+/// in the Bridge's `terminal-manager.ts`.
+final _terminalQueryReplyPatterns = <RegExp>[
+  // Device attributes (DA1, DA2), device status, cursor position.
+  RegExp(r'^\x1b\[[?>][0-9;]*c$'),
+  RegExp(r'^\x1b\[\??[0-9;]*[nR]$'),
+  // Mode state (DECRPM), keyboard protocol flags.
+  RegExp(r'^\x1b\[\??[0-9;]*\$y$'),
+  RegExp(r'^\x1b\[\?[0-9]*u$'),
+  // Text area, cell and window size, macro space.
+  RegExp(r'^\x1b\[[0-9;]*t$'),
+  RegExp(r'^\x1b\[[0-9;]*"w$'),
+  RegExp(r'^\x1b\[[0-9;]*\*\{$'),
+  // Focus state, sent when a program turns focus reporting on.
+  RegExp(r'^\x1b\[[IO]$'),
+  // Unit ID (DA3), emulator name and version (XTVERSION).
+  RegExp(r'^\x1bP!\|[0-9A-Fa-f]*\x1b\\$'),
+  RegExp(r'^\x1bP>\|[0-9A-Za-z ._()+-]{0,64}\x1b\\$'),
+  // Setting (DECRQSS), terminfo capability in hex (XTGETTCAP).
+  RegExp(r'^\x1bP[01]\$r(?:[<=>?]?[0-9:;]*[ -/]{0,2}[@-~])?\x1b\\$'),
+  RegExp(r'^\x1bP[01]\+r[0-9A-Fa-f]*(?:=[0-9A-Fa-f]*)?\x1b\\$'),
+  // Rectangle checksum, terminal state, cursor information, tab stops.
+  RegExp(r'^\x1bP[0-9]*!~[0-9A-Fa-f]*\x1b\\$'),
+  RegExp(r'^\x1bP1\$s\x1b\\$'),
+  RegExp(r'^\x1bP1\$u[0-9;@-O]*\x1b\\$'),
+  RegExp(r'^\x1bP2\$u[0-9/]*\x1b\\$'),
+  // Palette and dynamic colours (OSC 4, 5, 10-19), iTerm2 cell size.
+  RegExp(
+    r'^\x1b\][0-9]+(?:;[0-9]+)?;rgb:[0-9A-Fa-f]{1,4}/[0-9A-Fa-f]{1,4}/[0-9A-Fa-f]{1,4}\x1b\\$',
+  ),
+  RegExp(r'^\x1b\]1337;ReportCellSize=[0-9.;]*\x1b\\$'),
+];
+
+/// Whether [data] is a report that may go back to the shell as the
+/// emulator's own answer to a query in the output.
+///
+/// The emulator answers whatever the output asks, and output is not trusted:
+/// a file shown with `cat` or the output of a remote command can ask too. It
+/// answers some queries with text the output chose (the window title to
+/// `CSI 21 t`, an iTerm2 variable, the bytes of the preferred supplemental
+/// set), which the shell would then read as typing. Only reports with a fixed
+/// shape pass.
+bool isTerminalQueryReply(String data) {
+  if (data.length > _terminalQueryReplyMaxLength) return false;
+  return _terminalQueryReplyPatterns.any((pattern) => pattern.hasMatch(data));
+}
+
 typedef TerminalOpenFailure = ({TerminalFailureKind kind, String? message});
 
 const _resizeDebounce = Duration(milliseconds: 80);
@@ -536,6 +589,8 @@ class TerminalCubit extends Cubit<TerminalState> {
     term.onOutput = (data) {
       if (_muteTerminalOutput || !_gateway.isConnected) return;
       if (_writingRemoteOutput) {
+        // The output decides what is asked; it must not decide what is typed.
+        if (!isTerminalQueryReply(data)) return;
         _gateway.send(
           ClientMessage.terminalInput(
             terminalId: terminalId,

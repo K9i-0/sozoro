@@ -100,6 +100,95 @@ void main() {
     });
   });
 
+  group('isTerminalQueryReply', () {
+    test('accepts the reports an emulator sends about the terminal', () {
+      const reports = [
+        '\x1b[?6c',
+        '\x1b[>0;50400;1c',
+        '\x1b[0n',
+        '\x1b[24;80R',
+        '\x1b[?24;80;1R',
+        '\x1b[?997;1n',
+        '\x1b[?2004;2\$y',
+        '\x1b[4;2\$y',
+        '\x1b[?0u',
+        '\x1b[8;24;80t',
+        '\x1b[48;24;80;384;640t',
+        '\x1b[24;80;1;1;1"w',
+        '\x1b[0*{',
+        '\x1b[I',
+        '\x1b[O',
+        '\x1bP!|00000000\x1b\\',
+        '\x1bP>|xterm2 5.4.0\x1b\\',
+        '\x1bP>|XTerm(390)\x1b\\',
+        '\x1bP1\$r0;1;38;2;10;20;30m\x1b\\',
+        '\x1bP1\$r>4;0m\x1b\\',
+        '\x1bP1\$r1 q\x1b\\',
+        '\x1bP1\$r61;1"p\x1b\\',
+        '\x1bP0\$r\x1b\\',
+        '\x1bP1+r544E=787465726D2D323536636F6C6F72\x1b\\',
+        '\x1bP0+r\x1b\\',
+        '\x1bP7!~FFE0\x1b\\',
+        '\x1bP1\$s\x1b\\',
+        '\x1bP1\$u1;1;1;@;@;@;0;1;@BBBB\x1b\\',
+        '\x1bP2\$u9/17/25\x1b\\',
+        '\x1b]4;1;rgb:1212/3434/5656\x1b\\',
+        '\x1b]11;rgb:0000/0000/0000\x1b\\',
+        '\x1b]1337;ReportCellSize=16;8\x1b\\',
+      ];
+      for (final report in reports) {
+        expect(
+          isTerminalQueryReply(report),
+          isTrue,
+          reason: jsonEncode(report),
+        );
+      }
+    });
+
+    test('rejects answers that carry text or control characters', () {
+      final answers = [
+        // Window title (CSI 21 t) and icon label (CSI 20 t).
+        '\x1b]l\x7ftouch /tmp/marker #\x1b\\',
+        '\x1b]l\x1b\\',
+        '\x1b]Lls\x1b\\',
+        // iTerm2 variable: the title again, in base64.
+        '\x1b]1337;ReportVariable=dG91Y2g=\x1b\\',
+        // Preferred supplemental set (DECRQUPSS): two bytes the output chose.
+        '\x1bP0!u\x07\r\x1b\\',
+        '\x1bP0!u%5\x1b\\',
+        // Clipboard contents.
+        '\x1b]52;c;dG91Y2g=\x1b\\',
+        // Typing and keys are not answers.
+        '',
+        'ls\r',
+        '\r',
+        '\x03',
+        '\x1b[A',
+        '\x1b[200~',
+        '\x1b[97;5u',
+        // A report with something attached, or with a control character in it.
+        '\x1b[1;1R\r',
+        '\x1b[1;1Rls',
+        'ls\x1b[1;1R',
+        '\x1b[1;1R\x1b[1;1R',
+        '\x1b[1;\r1R',
+        '\x1bP1\$r0m\x1b\\\n',
+        '\x1bP>|a;b\x1b\\',
+        '\x1bP>|\x1b\\touch\x1b\\',
+        '\x1b]4;1;rgb:1212/3434/5656;ls\x1b\\',
+        '\x1b]11;rgb:0000/0000/0000\x07',
+        '\x1bP2\$u${'1/' * 3000}\x1b\\',
+      ];
+      for (final answer in answers) {
+        expect(
+          isTerminalQueryReply(answer),
+          isFalse,
+          reason: jsonEncode(answer),
+        );
+      }
+    });
+  });
+
   group('TerminalCubit', () {
     late _FakeTerminalGateway gateway;
     late TerminalCubit cubit;
@@ -373,6 +462,75 @@ void main() {
       cubit.activeTerminal!.textInput('a');
       expect(_decode(gateway.sent.last)['data'], 'a');
       expect(_decode(gateway.sent.last).containsKey('reply'), isFalse);
+    });
+
+    List<String> sentReplies() => [
+      for (final message in gateway.sent)
+        if (message.type == 'terminal_input' &&
+            _decode(message)['reply'] == true)
+          _decode(message)['data'] as String,
+    ];
+
+    Future<void> output(String data) async {
+      gateway.messageController.add(
+        TerminalOutputMessage(terminalId: 'term_a', data: data),
+      );
+      await pump();
+    }
+
+    test(
+      'does not send back text the output asked the emulator to repeat',
+      () async {
+        await openTerminal('term_a');
+        gateway.sent.clear();
+
+        // A file shown with `cat` sets the window title and asks for it back;
+        // the shell would read the answer as typing.
+        await output('\x1b]0;\x7ftouch /tmp/marker #\x07\x1b[21t');
+        await output('\x1b]2;touch /tmp/marker\x1b\\\x1b[21t');
+        // The same title through an iTerm2 variable.
+        final name = base64.encode(utf8.encode('terminalWindowName'));
+        await output('\x1b]1337;ReportVariable=$name\x07');
+        // A preferred supplemental set made of BEL and Enter, asked back.
+        await output('\x1bP0!u\x07\r\x1b\\\x1b[&u');
+        expect(gateway.sent, isEmpty);
+
+        // A report between two of them still goes out, alone.
+        await output('\x1b[21t\x1b[6n\x1b[&u');
+        expect(gateway.sent, hasLength(1));
+        expect(sentReplies(), ['\x1b[1;1R']);
+      },
+    );
+
+    test('answers the queries programs rely on', () async {
+      await openTerminal('term_a');
+      gateway.sent.clear();
+
+      await output('\x1b[c\x1b[>c\x1b[=c\x1b[>q');
+      await output('\x1b[5n\x1b[3;7H\x1b[6n\x1b[?6n');
+      await output('\x1b[?2004\$p\x1b[?u\x1b[18t\x1b[?1004h');
+      await output('\x1bP\$qm\x1b\\\x1bP\$q q\x1b\\\x1bP+q544e\x1b\\');
+      await output('\x1b]4;1;rgb:12/34/56\x07\x1b]4;1;?\x07');
+      await output('\x1b]11;rgb:00/00/00\x07\x1b]11;?\x1b\\');
+
+      expect(sentReplies(), [
+        '\x1b[?6c',
+        '\x1b[>0;50400;1c',
+        '\x1bP!|00000000\x1b\\',
+        '\x1bP>|xterm2 5.4.0\x1b\\',
+        '\x1b[0n',
+        '\x1b[3;7R',
+        '\x1b[?3;7;1R',
+        '\x1b[?2004;2\$y',
+        '\x1b[?0u',
+        '\x1b[8;24;80t',
+        '\x1b[I',
+        '\x1bP1\$r0m\x1b\\',
+        '\x1bP1\$r2 q\x1b\\',
+        '\x1bP1+r544E=787465726D2D323536636F6C6F72\x1b\\',
+        '\x1b]4;1;rgb:1212/3434/5656\x1b\\',
+        '\x1b]11;rgb:0000/0000/0000\x1b\\',
+      ]);
     });
 
     test('switches between attached tabs without re-attaching', () async {

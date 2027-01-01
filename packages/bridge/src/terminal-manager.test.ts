@@ -6,6 +6,7 @@ import {
   buildTerminalEnv,
   clampTerminalSize,
   detectDefaultShell,
+  isTerminalQueryReply,
   trimReplayBuffer,
   type PtyBackend,
   type PtyProcessLike,
@@ -130,6 +131,87 @@ describe("terminal-manager helpers", () => {
     expect(trimReplayBuffer(text, text.length - 3)).toBe("second line\r\n");
     // Without a newline nearby the tail is kept as is.
     expect(trimReplayBuffer("abcdef", 4)).toBe("cdef");
+  });
+});
+
+describe("isTerminalQueryReply", () => {
+  it("accepts the reports an emulator sends about the terminal", () => {
+    const reports = [
+      "\x1b[?6c",
+      "\x1b[>0;50400;1c",
+      "\x1b[0n",
+      "\x1b[24;80R",
+      "\x1b[?24;80;1R",
+      "\x1b[?997;1n",
+      "\x1b[?2004;2$y",
+      "\x1b[4;2$y",
+      "\x1b[?0u",
+      "\x1b[8;24;80t",
+      "\x1b[48;24;80;384;640t",
+      '\x1b[24;80;1;1;1"w',
+      "\x1b[0*{",
+      "\x1b[I",
+      "\x1b[O",
+      "\x1bP!|00000000\x1b\\",
+      "\x1bP>|xterm2 5.4.0\x1b\\",
+      "\x1bP>|XTerm(390)\x1b\\",
+      "\x1bP1$r0;1;38;2;10;20;30m\x1b\\",
+      "\x1bP1$r>4;0m\x1b\\",
+      "\x1bP1$r1 q\x1b\\",
+      '\x1bP1$r61;1"p\x1b\\',
+      "\x1bP0$r\x1b\\",
+      "\x1bP1+r544E=787465726D2D323536636F6C6F72\x1b\\",
+      "\x1bP0+r\x1b\\",
+      "\x1bP7!~FFE0\x1b\\",
+      "\x1bP1$s\x1b\\",
+      "\x1bP1$u1;1;1;@;@;@;0;1;@BBBB\x1b\\",
+      "\x1bP2$u9/17/25\x1b\\",
+      "\x1b]4;1;rgb:1212/3434/5656\x1b\\",
+      "\x1b]11;rgb:0000/0000/0000\x1b\\",
+      "\x1b]1337;ReportCellSize=16;8\x1b\\",
+    ];
+    for (const report of reports) {
+      expect(isTerminalQueryReply(report), JSON.stringify(report)).toBe(true);
+    }
+  });
+
+  it("rejects answers that carry text or control characters", () => {
+    const answers = [
+      // Window title (CSI 21 t) and icon label (CSI 20 t).
+      "\x1b]l\x7ftouch /tmp/marker #\x1b\\",
+      "\x1b]l\x1b\\",
+      "\x1b]Lls\x1b\\",
+      // iTerm2 variable: the title again, in base64.
+      "\x1b]1337;ReportVariable=dG91Y2g=\x1b\\",
+      // Preferred supplemental set (DECRQUPSS): two bytes the output chose.
+      "\x1bP0!u\x07\r\x1b\\",
+      "\x1bP0!u%5\x1b\\",
+      // Clipboard contents.
+      "\x1b]52;c;dG91Y2g=\x1b\\",
+      // Typing and keys are not answers.
+      "",
+      "ls\r",
+      "\r",
+      "\x03",
+      "\x1b[A",
+      "\x1b[200~",
+      "\x1b[97;5u",
+      // A report with something attached, or with a control character in it.
+      "\x1b[1;1R\r",
+      "\x1b[1;1Rls",
+      "ls\x1b[1;1R",
+      "\x1b[1;1R\x1b[1;1R",
+      "\x1b[1;\r1R",
+      "\x1bP1$r0m\x1b\\\n",
+      "\x1bP>|a;b\x1b\\",
+      "\x1bP>|\x1b\\touch\x1b\\",
+      "\x1b]4;1;rgb:1212/3434/5656;ls\x1b\\",
+      "\x1b]11;rgb:0000/0000/0000\x07",
+      `\x1bP2$u${"1/".repeat(3000)}\x1b\\`,
+    ];
+    for (const answer of answers) {
+      expect(isTerminalQueryReply(answer), JSON.stringify(answer)).toBe(false);
+    }
   });
 });
 
@@ -522,6 +604,34 @@ describe("TerminalManager", () => {
     expect(mgr.write(id, "\x1b[1;1R", "desktop", true)).toBe(true);
     expect(spawned[0].writes).toEqual(["\x1b[1;1R"]);
     expect(spawned[0].resizes).toEqual([]);
+  });
+
+  it("writes an emulator answer only when it is a known report", async () => {
+    const spawned: FakePty[] = [];
+    const mgr = new TerminalManager<string>({
+      backendLoader: async () => fakeBackend(spawned),
+    });
+    const summary = await mgr.open({
+      cwd: "/tmp",
+      cols: 120,
+      rows: 40,
+      subscriber: "desktop",
+    });
+    const id = summary.terminalId;
+
+    // What an emulator makes of `OSC 0 ; <text> BEL CSI 21 t` in the output,
+    // and of a preferred supplemental set made of BEL and Enter.
+    const title = "\x1b]l\x7ftouch /tmp/marker #\x1b\\";
+    expect(mgr.write(id, title, "desktop", true)).toBe(false);
+    expect(mgr.write(id, "\x1bP0!u\x07\r\x1b\\", "desktop", true)).toBe(false);
+    // Without a subscriber the answer is checked all the same.
+    expect(mgr.write(id, title, undefined, true)).toBe(false);
+    expect(spawned[0].writes).toEqual([]);
+
+    expect(mgr.write(id, "\x1b[?6c", "desktop", true)).toBe(true);
+    // Typing is the user's own and is not looked at.
+    expect(mgr.write(id, title, "desktop")).toBe(true);
+    expect(spawned[0].writes).toEqual(["\x1b[?6c", title]);
   });
 
   it("reports subscribers that keep the PTY paused for too long", async () => {

@@ -281,6 +281,79 @@ describe("BridgeWebSocketServer remote terminal", () => {
     }
   });
 
+  it("writes an emulator answer to the PTY only when it is a known report", async () => {
+    const allowedDir = await mkdtemp(join(tmpdir(), "sozoro-term-reply-"));
+    const httpServer = createServer();
+    const spawned: MockPty[] = [];
+    const bridge = new BridgeWebSocketServer({
+      server: httpServer,
+      allowedDirs: [allowedDir],
+      terminalOutputBatchMs: 5,
+      terminalBackendLoader: async () => ({
+        spawn: (_file, _args, options) => {
+          const pty = new MockPty(options);
+          spawned.push(pty);
+          return pty;
+        },
+      }),
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
+    const addr = httpServer.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    try {
+      await connectTerminalClient(ws);
+      const openPromise = waitForMessage(
+        ws,
+        (m) => m.type === "terminal_open_result" && m.requestId === "req-reply",
+      );
+      ws.send(
+        JSON.stringify({
+          type: "terminal_open",
+          requestId: "req-reply",
+          projectPath: allowedDir,
+          cols: 80,
+          rows: 24,
+        }),
+      );
+      const terminal = (await openPromise).terminal as { terminalId: string };
+      const input = (data: string, reply?: boolean) =>
+        ws.send(
+          JSON.stringify({
+            type: "terminal_input",
+            terminalId: terminal.terminalId,
+            data,
+            ...(reply ? { reply } : {}),
+          }),
+        );
+
+      // What an emulator answers to `OSC 0 ; <text> BEL CSI 21 t` printed by
+      // a file: the text, which the shell would read as typing.
+      input("\x1b]l\x7ftouch /tmp/marker #\x1b\\", true);
+      // The same emulator's answer to a preferred supplemental set query.
+      input("\x1bP0!u\x07\r\x1b\\", true);
+      // A device attributes report, and then the user typing.
+      input("\x1b[?6c", true);
+      const typed = waitForMessage(
+        ws,
+        (m) =>
+          m.type === "terminal_output" &&
+          typeof m.data === "string" &&
+          m.data.includes("echo:ok\r"),
+      );
+      input("ok\r");
+      await typed;
+
+      expect(spawned[0].writes).toEqual(["\x1b[?6c", "ok\r"]);
+    } finally {
+      ws.close();
+      bridge.close();
+      httpServer.close();
+      await rm(allowedDir, { recursive: true, force: true });
+    }
+  });
+
   it("returns terminal_disabled when BRIDGE_DISABLE_TERMINAL is set", async () => {
     const allowedDir = await mkdtemp(join(tmpdir(), "sozoro-term-dis-"));
     const httpServer = createServer();
