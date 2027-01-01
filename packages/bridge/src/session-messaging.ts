@@ -458,6 +458,8 @@ export interface SessionMessengerHost {
 export interface SessionWorkerHost {
   /** Also true for a worker that was stopped and resumed from the history. */
   isWorker(sessionId: string): boolean;
+  /** A launch outside the parent workspace grants no access to other peers. */
+  parentOnly(sessionId: string): boolean;
   start(
     sessionId: string,
     args: Record<string, unknown>,
@@ -508,6 +510,8 @@ interface OwedReply {
 }
 
 interface Mailbox {
+  /** Turn provenance survives reply_later and settlement of an owed reply. */
+  peerTurn?: boolean;
   inbox: Envelope[];
   /** The message whose reply the running turn owes. */
   active?: {
@@ -623,7 +627,7 @@ export class SessionMessenger {
           if (!this.host.get(sessionId)) return notRunning();
           const refused = this.workerRefusal(sessionId);
           if (refused) return refused;
-          if (this.mailboxes.get(sessionId)?.active) {
+          if (this.mailboxes.get(sessionId)?.peerTurn) {
             return {
               text: "Worker policy can only be updated during a direct user turn, not while handling a message from another session.",
               isError: true,
@@ -926,6 +930,7 @@ export class SessionMessenger {
   onTurnEnd(sessionId: string): void {
     const box = this.mailboxes.get(sessionId);
     const active = box?.active;
+    if (box) box.peerTurn = false;
     if (box && active) {
       box.active = undefined;
       const self = this.host.get(sessionId);
@@ -1111,6 +1116,9 @@ export class SessionMessenger {
       .map((envelope) => ({ envelope, notifyOnStop: false }));
 
     let steerResult: { ok: true } | { ok: false; error: string };
+    // While the host is accepting peer input, do not authorize a policy
+    // proposal. A rejection conservatively leaves this turn ineligible.
+    box.peerTurn = true;
     if (this.host.steerNow) {
       steerResult = await this.host.steerNow(sessionId, text);
     } else {
@@ -1267,6 +1275,7 @@ export class SessionMessenger {
       .join("\n\n");
     const seq = this.host.deliver(sessionId, text);
     if (seq === undefined) return false;
+    box.peerTurn = true;
     const deliveredSet = new Set(batch);
     box.inbox = box.inbox.filter((item) => !deliveredSet.has(item));
     if (batch[0].kind === "message") {
@@ -1304,6 +1313,7 @@ export class SessionMessenger {
         this.onSteerRejected(sessionId, batch, softOwed),
       )
     ) {
+      box.peerTurn = true;
       box.inbox = [];
       box.owed.push(...softOwed);
       this.onInboxChanged?.(sessionId);
@@ -1318,9 +1328,17 @@ export class SessionMessenger {
     const linked = this.links.get(sessionId);
     return this.host
       .peers(sessionId)
-      .filter(
-        (peer) => sharesProject(self, peer) || linked?.has(peer.sessionId),
-      );
+      .filter((peer) => {
+        // Check both directions before ordinary visibility, including @links.
+        // Ownership is by conversation, so no runtime link is needed on resume.
+        if (this.workerHost?.parentOnly(sessionId)) {
+          return this.workerHost.owns(peer.sessionId, sessionId);
+        }
+        if (this.workerHost?.parentOnly(peer.sessionId)) {
+          return this.workerHost.owns(sessionId, peer.sessionId);
+        }
+        return sharesProject(self, peer) || linked?.has(peer.sessionId);
+      });
   }
 
   private link(a: string, b: string): void {
