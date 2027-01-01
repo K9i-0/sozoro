@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../features/chat_session/state/chat_session_cubit.dart';
+import '../../features/claude_trust/widgets/claude_untrusted_card.dart';
 import '../../features/project_setup/widgets/project_setup_action.dart';
 
 import 'package:flutter/services.dart';
@@ -113,6 +114,7 @@ bool _isWarning(String? errorCode) {
       errorCode == 'bridge_update_required' ||
       errorCode == 'auto_mode_unavailable' ||
       errorCode == 'claude_oauth_opt_in_required' ||
+      errorCode == 'claude_project_untrusted' ||
       errorCode == 'codex_warning';
 }
 
@@ -170,6 +172,8 @@ class ErrorBubble extends StatelessWidget {
                   : _isClaudeOAuthOptInRequired(resolvedErrorCode)
                   ? _ClaudeOAuthOptInCard(textColor: textColor)
                   : _buildStructured(context, title, hint, textColor, isWarn)
+            : resolvedErrorCode == 'claude_project_untrusted'
+            ? ClaudeUntrustedCard(notice: message.message, textColor: textColor)
             : resolvedErrorCode == 'request_refused'
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

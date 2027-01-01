@@ -3164,5 +3164,41 @@
   },
   "usageDetailsToolCalls": "ツール実行",
   "usageDetailsFileEdits": "ファイル編集",
-  "usageDetailsLoadedNote": "所要時間から下は、読み込み済みの履歴の合計です。"
+  "usageDetailsLoadedNote": "所要時間から下は、読み込み済みの履歴の合計です。",
+  "claudeTrustTitle": "このプロジェクトのClaude設定を信頼しますか？",
+  "claudeTrustChangedTitle": "プロジェクトのClaude設定が変わりました",
+  "claudeTrustBody": "信頼すると、下のhooksやMCPサーバーがセッション開始時などにBridgeのPCで自動的に実行されます。入手元のわからないプロジェクトは信頼しないでください。",
+  "claudeTrustChangedBody": "以前に信頼したあとで、hooks・MCPサーバーなどの設定が追加または変更されました。「新規」の項目を確認してください。",
+  "claudeTrustInstructionsOnlyBody": "自動実行されるhooksやMCPサーバーはありません。信頼すると、CLAUDE.mdやスキルなどの指示が読み込まれます。",
+  "claudeTrustRestrictedHint": "信頼しなくても開始できます。その場合、プロジェクトの設定・CLAUDE.md・スキルは読み込まれません。",
+  "claudeTrustScriptsHint": "表示した設定が変わると、もう一度確認します。呼び出されるスクリプトの中身の変更は検知しません。",
+  "claudeTrustWorktreeOf": "信頼の対象: {path} とそのworktree",
+  "@claudeTrustWorktreeOf": {
+    "placeholders": {
+      "path": { "type": "String" }
+    }
+  },
+  "claudeTrustNew": "新規",
+  "claudeTrustFileContent": "ファイルの内容",
+  "claudeTrustFileUnreadable": "大きすぎる、読み取れない、またはプロジェクト外へのリンクのため、表示できません。",
+  "claudeTrustFileWithheld": "Bridgeで許可されたフォルダの外にあるため、名前だけを表示しています。",
+  "claudeTrustCannotTrust": "表示できない設定があるため、アプリからは信頼できません。",
+  "claudeTrustOther": "一緒に読み込まれるもの: {names}",
+  "@claudeTrustOther": {
+    "placeholders": {
+      "names": { "type": "String" }
+    }
+  },
+  "claudeTrustAndStart": "信頼して開始",
+  "claudeTrustStartRestricted": "制限付きで開始",
+  "claudeTrustAndReload": "信頼して読み込む",
+  "claudeTrustContentChanged": "確認中に設定が変わりました。もう一度確認してください。",
+  "claudeTrustNoResponse": "Bridgeから応答がありません。接続を確認してください。",
+  "claudeTrustConnectionChanged": "接続が切り替わったため、信頼を記録しませんでした。閉じてもう一度お試しください。",
+  "claudeTrustReloaded": "プロジェクトの設定を読み込みました",
+  "claudeTrustNextStart": "信頼しました。次にこのセッションを開始するときに読み込まれます",
+  "claudeTrustAlready": "すでに信頼済みです。設定はセッションの開始時に読み込まれます",
+  "claudeTrustNoticeTitle": "制限付きで開始しました",
+  "claudeTrustNoticeBody": "このプロジェクトのClaude設定（hooks・MCP・CLAUDE.mdなど）は、信頼の確認が済んでいなかったため読み込みませんでした。",
+  "claudeTrustReview": "設定を確認"
 }

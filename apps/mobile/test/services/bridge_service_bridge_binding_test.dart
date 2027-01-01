@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:ccpocket/models/claude_project_trust.dart';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/services/bridge_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -70,6 +71,27 @@ Future<void> _settle() =>
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('an approval goes out on its connection or not at all', () async {
+    final run = _AppRun();
+    final approval = ClientMessage.trustClaudeProject(
+      const ClaudeTrustTarget(projectPath: '/work'),
+      fingerprint: 'f',
+      requestId: 'r1',
+    );
+    await run.connect('mine', instanceId: 'bridge-mine');
+    final epoch = run.service.connectionEpoch;
+    expect(run.service.sendOnConnection(approval, epoch: epoch), isTrue);
+    await _settle();
+    expect(run.got('mine', approval.type), hasLength(1));
+
+    await run.loseConnection('mine');
+    expect(run.service.sendOnConnection(approval, epoch: epoch), isFalse);
+    await run.connect('other', instanceId: 'bridge-other');
+    expect(run.service.sendOnConnection(approval, epoch: epoch), isFalse);
+    await _settle();
+    expect(run.got('other', approval.type), isEmpty);
+  });
 
   group('queued requests belong to one Bridge', () {
     test(

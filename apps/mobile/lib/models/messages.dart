@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import '../utils/attachment_block.dart';
 import '../utils/request_user_input.dart';
+import 'claude_project_trust.dart';
 import 'github.dart';
 import 'input_delivery.dart';
 import 'protocol_version.dart';
@@ -1370,9 +1371,37 @@ class ProjectSetupResultMessage implements ServerMessage {
   });
 }
 
+/// Answers `get_claude_project_trust` and `trust_claude_project`.
+class ClaudeProjectTrustMessage implements ServerMessage {
+  const ClaudeProjectTrustMessage({
+    required this.requestId,
+    this.review,
+    this.reloaded = false,
+    this.error,
+  });
+
+  final String requestId;
+  final ClaudeProjectReview? review;
+
+  /// The running session was restarted with the project settings.
+  final bool reloaded;
+  final String? error;
+}
+
 sealed class ServerMessage {
   factory ServerMessage.fromJson(Map<String, dynamic> json) {
     return switch (json['type'] as String) {
+      'claude_project_trust' => ClaudeProjectTrustMessage(
+        requestId: json['requestId'] as String,
+        review: switch (json['review']) {
+          final Map<String, dynamic> review => ClaudeProjectReview.fromJson(
+            review,
+          ),
+          _ => null,
+        },
+        reloaded: json['reloaded'] as bool? ?? false,
+        error: json['error'] as String?,
+      ),
       'project_setup_result' => ProjectSetupResultMessage(
         requestId: json['requestId'] as String,
         projectPath: json['projectPath'] as String?,
@@ -8700,6 +8729,38 @@ class ClientMessage {
     'type': 'trust_project',
     'projectPath': projectPath,
     'sessionId': ?sessionId,
+    'requestId': requestId,
+  });
+
+  /// Asks what an untrusted project would load into Claude Code.
+  factory ClientMessage.getClaudeProjectTrust(
+    ClaudeTrustTarget target, {
+    required String requestId,
+  }) => ClientMessage._({
+    'type': 'get_claude_project_trust',
+    'projectPath': target.projectPath,
+    'sessionId': ?target.sessionId,
+    'claudeSessionId': ?target.claudeSessionId,
+    'projectId': ?target.projectId,
+    'worktreePath': ?target.worktreePath,
+    'additionalDirectories': ?target.additionalDirectories,
+    'requestId': requestId,
+  });
+
+  /// Trusts the project as the review with [fingerprint] showed it.
+  factory ClientMessage.trustClaudeProject(
+    ClaudeTrustTarget target, {
+    required String fingerprint,
+    required String requestId,
+  }) => ClientMessage._({
+    'type': 'trust_claude_project',
+    'projectPath': target.projectPath,
+    'sessionId': ?target.sessionId,
+    'claudeSessionId': ?target.claudeSessionId,
+    'projectId': ?target.projectId,
+    'worktreePath': ?target.worktreePath,
+    'additionalDirectories': ?target.additionalDirectories,
+    'fingerprint': fingerprint,
     'requestId': requestId,
   });
 

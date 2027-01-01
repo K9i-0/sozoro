@@ -799,6 +799,10 @@ class BridgeService implements BridgeServiceBase {
   bool get supportsClaudeFork =>
       _protocolCapabilities.contains('claude_fork_v1');
 
+  /// The Bridge shows a project's Claude settings and records the approval.
+  bool get supportsClaudeProjectTrust =>
+      _protocolCapabilities.contains('claude_project_trust_v1');
+
   /// Bridge hands a session over to another provider (`handoff_session`).
   bool get supportsSessionHandoff =>
       _protocolCapabilities.contains('session_handoff_v1');
@@ -2954,6 +2958,20 @@ class BridgeService implements BridgeServiceBase {
 
   /// A review opened on an earlier socket cannot authorize a new request.
   int get connectionEpoch => _connectionEpoch;
+
+  /// Sends [message] on the connection of [epoch] or not at all: it is never
+  /// queued, and never reaches a Bridge connected later. Returns whether it
+  /// was written.
+  bool sendOnConnection(ClientMessage message, {required int epoch}) {
+    if (_disposed ||
+        epoch != _connectionEpoch ||
+        !isConnected ||
+        _channel == null ||
+        _protocolCompatibility?.isCompatible != true) {
+      return false;
+    }
+    return _writeConnected(message, allowQueue: false);
+  }
 
   /// Send a user's live decision through the normal tool channel. Never put
   /// it in the offline queue, even if the socket fails during the write.
