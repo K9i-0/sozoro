@@ -1167,9 +1167,16 @@ describe("SessionManager codex path", () => {
       expect(counts()).toEqual(none);
 
       manager.create("/tmp/loop");
-      const claude = sdkInstances[0] as unknown as EventEmitter & { waitsForWakeUp: boolean };
+      const claude = sdkInstances[0] as unknown as EventEmitter &
+        { waitsForWakeUp: boolean; hasInputQueue: boolean; hasPendingSteer: boolean };
       claude.emit("status", "idle");
       expect(counts()).toEqual(none);
+      claude.hasInputQueue = true;
+      expect(counts()).toEqual({ ...none, pendingMessages: 1 });
+      claude.hasInputQueue = false;
+      claude.hasPendingSteer = true;
+      expect(counts()).toEqual({ ...none, pendingMessages: 1 });
+      claude.hasPendingSteer = false;
       claude.waitsForWakeUp = true;
       expect(counts()).toEqual({ ...none, wakeUps: 1 });
     });

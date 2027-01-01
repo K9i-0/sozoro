@@ -751,7 +751,7 @@ export async function handleStart(
     );
 
     // Load saved session name from CLI storage (for resumed sessions)
-    void loadAndSetSessionName(
+    void server.finishBeforeRestart(loadAndSetSessionName(
       createdSession,
       provider,
       projectPath,
@@ -862,7 +862,7 @@ export async function handleStart(
       if (createdSession && !createdSession.gitBranch) {
         sendTip(server, ws, sessionId, "git_not_available", createdSession);
       }
-    });
+    }));
     return sessionId;
   } catch (err) {
     console.error(`[ws] Failed to start session:`, err);

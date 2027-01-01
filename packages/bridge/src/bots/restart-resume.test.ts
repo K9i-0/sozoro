@@ -569,6 +569,32 @@ describe("bot worker display names", () => {
     expect(service.workCount).toBe(0);
   });
 
+  it("counts changes of a bot and of the worker defaults while they wait", async () => {
+    const { bot, command, request, service } = await createEnv();
+    let release!: () => void;
+    vi.spyOn(service as unknown as { validateModel(): Promise<void> }, "validateModel")
+      .mockImplementation(() => new Promise(resolve => { release = resolve; }));
+    const config = { provider: "codex", name: "Dev", projectIds: ["project"] };
+    for (const change of [
+      () => command("update", { version: bot.version, config }),
+      () => request({ op: "setWorkerDefaults", workerDefaults: {
+        version: 0, codex: { model: "gpt-a", effort: "high", permissionMode: "" },
+        antigravity: { model: "", effort: "", permissionMode: "" },
+      } }),
+    ]) {
+      let ended = false;
+      const running = change().finally(() => { ended = true; });
+      await vi.waitFor(() => expect(release).toBeDefined());
+      expect(service.workCount).toBe(1);
+      while (!ended) {
+        release();
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      await running;
+      expect(service.workCount).toBe(0);
+    }
+  });
+
   it("never retries an initial name over a manual rename", async () => {
     const { command, run, sessions, deliver, setNextCreateWait, server } = await createEnv();
     let release!: () => void;

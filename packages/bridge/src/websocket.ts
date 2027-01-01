@@ -522,7 +522,7 @@ interface DeltaTextChunk {
 }
 
 /**
- * Requests that start work or change files. Resumed sessions are counted by
+ * Requests that start work, or change files or settings. Resumed sessions are counted by
  * their own list, and input by its session.
  */
 const FINISH_BEFORE_RESTART: ReadonlySet<ClientMessage["type"]> = new Set([
@@ -548,6 +548,20 @@ const FINISH_BEFORE_RESTART: ReadonlySet<ClientMessage["type"]> = new Set([
   "git_unstage_hunks",
   "git_revert_file",
   "git_revert_hunks",
+  "set_goal",
+  "clear_goal",
+  // Some of these restart the agent of the session.
+  "set_permission_mode",
+  "set_sandbox_mode",
+  "set_claude_settings",
+  "set_codex_model",
+  "set_codex_speed",
+  "set_codex_recovery",
+  "set_provider_settings",
+  "set_antigravity_model",
+  "set_antigravity_settings",
+  "rename_session",
+  "archive_session",
 ]);
 
 export class BridgeWebSocketServer {

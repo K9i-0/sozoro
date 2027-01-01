@@ -2071,6 +2071,9 @@ export class SessionManager {
       } else if (
         session.queuedInput ||
         this.userInputsInFlight.has(session.id) ||
+        // Accepted, but not yet taken by Claude Code.
+        (session.process instanceof SdkProcess &&
+          (session.process.hasInputQueue || session.process.hasPendingSteer)) ||
         this.workers.waiting(session.id) ||
         this.messenger?.hasPendingExchange(session.id) ||
         // Goes on by itself when the usage limit is over.

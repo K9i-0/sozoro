@@ -6643,6 +6643,10 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     endStart();
     end();
     await vi.waitFor(() => expect(bridge.countWork().requests).toBe(0));
+    receive({ type: "set_goal", sessionId: "s-1", objective: "Ship it" });
+    expect(bridge.countWork().requests).toBe(1);
+    end();
+    await vi.waitFor(() => expect(bridge.countWork().requests).toBe(0));
 
     bridge.close();
   });
@@ -9194,6 +9198,25 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
     try {
       await (bridge as any).handleClientMessage({ type: "start", projectPath, provider: "claude", initialPrompt: "Build a Flutter app", requestId: "new-app" }, ws);
       await expect.poll(() => ws.send.mock.calls.map((c: unknown[]) => JSON.parse(c[0] as string)).find((m: any) => m.type === "user_input" && m.text === "Build a Flutter app")).toBeDefined();
+    } finally { bridge.close(); rmSync(projectPath, { recursive: true, force: true }); }
+  });
+
+  it("counts a new session until its initial prompt is sent", async () => {
+    let found!: (names: Map<string, string>) => void;
+    loadCodexSessionNamesMock.mockImplementationOnce(
+      () => new Promise((resolve) => { found = resolve; }),
+    );
+    const projectPath = mkdtempSync(resolve(tmpdir(), "ccpocket-initial-count-"));
+    const bridge = new BridgeWebSocketServer({ server: httpServer, allowedDirs: [projectPath] });
+    const ws = { readyState: OPEN_STATE, send: vi.fn() } as any;
+    const handle = vi.spyOn(bridge, "handleClientMessage");
+    try {
+      await bridge.handleClientMessage({ type: "start", projectPath, provider: "codex", sessionId: "thread-1", initialPrompt: "Build a Flutter app" }, ws);
+      // The start has returned, but the saved name is still being read.
+      expect(bridge.countWork().requests).toBe(1);
+      found(new Map());
+      await expect.poll(() => bridge.countWork().requests).toBe(0);
+      expect(handle.mock.lastCall![0]).toMatchObject({ type: "input", text: "Build a Flutter app" });
     } finally { bridge.close(); rmSync(projectPath, { recursive: true, force: true }); }
   });
 
