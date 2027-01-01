@@ -1,4 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +26,19 @@ function signUpResponse(uid: string, idToken: string, refreshToken: string): Res
     refreshToken,
     expiresIn: "3600",
   }), { status: 200 });
+}
+
+function refreshResponse(uid: string, idToken: string, refreshToken: string): Response {
+  return new Response(JSON.stringify({
+    user_id: uid,
+    id_token: idToken,
+    refresh_token: refreshToken,
+    expires_in: "3600",
+  }), { status: 200 });
+}
+
+function mode(path: string): number {
+  return statSync(path).mode & 0o777;
 }
 
 function userNotFoundResponse(): Response {
@@ -90,4 +110,63 @@ describe("FirebaseAuthClient", () => {
       refreshToken: "dummy-new-refresh",
     });
   });
+
+  it.skipIf(process.platform === "win32")(
+    "creates the credentials file and its folder readable only by the owner",
+    async () => {
+      const credentialsFile = join(tempCredentialsFile(), "..", "state", "firebase-credentials.json");
+      const client = new FirebaseAuthClient({
+        credentialsFile,
+        fetchImpl: vi.fn().mockResolvedValueOnce(
+          signUpResponse("uid", "id-token", "dummy-refresh"),
+        ) as unknown as typeof fetch,
+      });
+
+      await client.initialize();
+
+      expect(mode(credentialsFile)).toBe(0o600);
+      expect(mode(join(credentialsFile, ".."))).toBe(0o700);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "restricts a credentials file left readable by an older version",
+    async () => {
+      const credentialsFile = tempCredentialsFile();
+      const writeLegacyFile = () => {
+        writeFileSync(credentialsFile, JSON.stringify({
+          uid: "uid",
+          refreshToken: "dummy-old-refresh",
+        }), "utf-8");
+        chmodSync(credentialsFile, 0o644);
+      };
+
+      // A restored session rewrites the file with the refreshed token.
+      writeLegacyFile();
+      await new FirebaseAuthClient({
+        credentialsFile,
+        fetchImpl: vi.fn().mockResolvedValueOnce(
+          refreshResponse("uid", "id-token", "dummy-new-refresh"),
+        ) as unknown as typeof fetch,
+      }).initialize();
+      expect(mode(credentialsFile)).toBe(0o600);
+      expect(JSON.parse(readFileSync(credentialsFile, "utf-8"))).toEqual({
+        uid: "uid",
+        refreshToken: "dummy-new-refresh",
+      });
+
+      // Offline start: nothing is saved, loading alone repairs the mode.
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      writeLegacyFile();
+      await expect(new FirebaseAuthClient({
+        credentialsFile,
+        fetchImpl: vi.fn().mockRejectedValue(new Error("offline")) as unknown as typeof fetch,
+      }).initialize()).rejects.toThrow("offline");
+      expect(mode(credentialsFile)).toBe(0o600);
+      expect(JSON.parse(readFileSync(credentialsFile, "utf-8"))).toEqual({
+        uid: "uid",
+        refreshToken: "dummy-old-refresh",
+      });
+    },
+  );
 });

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   tokenSet: vi.fn(),
   tokenDelete: vi.fn(),
   countGet: vi.fn(),
+  collectionLimit: vi.fn(),
   collectionGet: vi.fn(),
   sendEachForMulticast: vi.fn(),
   transactionGet: vi.fn(),
@@ -122,10 +123,12 @@ beforeEach(() => {
       delete: mocks.tokenDelete,
     };
   });
+  // The collection has no `get` of its own: reading it without a limit fails.
   mocks.collection.mockReturnValue({
     count: () => ({ get: mocks.countGet }),
-    get: mocks.collectionGet,
+    limit: mocks.collectionLimit,
   });
+  mocks.collectionLimit.mockReturnValue({ get: mocks.collectionGet });
   mocks.sendEachForMulticast.mockResolvedValue({
     successCount: 1,
     failureCount: 0,
@@ -222,6 +225,39 @@ describe("relay", () => {
     }));
   });
 
+  it("registers a token with a locale of ordinary length", async () => {
+    const res = await invoke({
+      op: "register",
+      token: VALID_TOKEN,
+      platform: "ios",
+      locale: "zh-Hant-TW",
+    });
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(mocks.tokenSet).toHaveBeenCalledWith(expect.objectContaining({
+      token: VALID_TOKEN,
+      locale: "zh-Hant-TW",
+    }));
+  });
+
+  it("rejects a locale too long to be stored with a token", async () => {
+    for (const exists of [false, true]) {
+      mocks.tokenGet.mockResolvedValue({ exists });
+
+      const res = await invoke({
+        op: "register",
+        token: VALID_TOKEN,
+        platform: "ios",
+        locale: "x".repeat(36),
+      });
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ error: "Invalid request body" });
+    }
+    expect(mocks.tokenSet).not.toHaveBeenCalled();
+    expect(mocks.tokenUpdate).not.toHaveBeenCalled();
+  });
+
   it("unregisters a token", async () => {
     const res = await invoke({ op: "unregister", token: VALID_TOKEN });
 
@@ -246,6 +282,73 @@ describe("relay", () => {
       failureCount: 0,
       deletedInvalidTokens: 0,
     });
+  });
+
+  it("reads no more token documents than a bridge may register", async () => {
+    const res = await invoke({
+      op: "notify",
+      eventType: "session_completed",
+      title: "Done",
+      body: "Finished",
+    });
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(mocks.collection).toHaveBeenCalledWith("bridges/bridge-uid/tokens");
+    expect(mocks.collectionLimit).toHaveBeenCalledWith(20);
+    expect(mocks.collectionGet).toHaveBeenCalledOnce();
+  });
+
+  it("sends only to stored values that registration would have accepted", async () => {
+    const stored: unknown[] = [
+      VALID_TOKEN,
+      INVALID_FCM_VALUE,
+      "short",
+      "d".repeat(4097),
+      42,
+      { token: VALID_TOKEN },
+      "",
+    ];
+    mocks.collectionGet.mockResolvedValue({
+      docs: stored.map((value, index) => ({
+        id: `doc-${index}`,
+        get: (field: string) => field === "token" ? value : undefined,
+      })),
+    });
+
+    const res = await invoke({
+      op: "notify",
+      eventType: "session_completed",
+      title: "Done",
+      body: "Finished",
+    });
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(mocks.sendEachForMulticast).toHaveBeenCalledOnce();
+    expect(mocks.sendEachForMulticast).toHaveBeenCalledWith(
+      expect.objectContaining({ tokens: [VALID_TOKEN] }),
+    );
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ tokenCount: 1, successCount: 1 }),
+    );
+  });
+
+  it("sends nothing when no stored document holds a valid token", async () => {
+    mocks.collectionGet.mockResolvedValue({
+      docs: [{ id: "doc-0", get: () => INVALID_FCM_VALUE }],
+    });
+
+    const res = await invoke({
+      op: "notify",
+      eventType: "session_completed",
+      title: "Done",
+      body: "Finished",
+    });
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(mocks.sendEachForMulticast).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ tokenCount: 0, successCount: 0 }),
+    );
   });
 
   it("sends only to token hashes explicitly active on the Bridge", async () => {

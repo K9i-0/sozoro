@@ -2,12 +2,13 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Each bridge can only access its own tokens subcollection
-    match /bridges/{bridgeId}/tokens/{tokenId} {
-      allow read, write: if request.auth != null && request.auth.uid == bridgeId;
-    }
-
-    // Deny all other access
+    // No client reads or writes Firestore. Push tokens and rate-limit state
+    // are handled only by the relay Cloud Function (functions/src/index.ts),
+    // which uses the Admin SDK and is not subject to these rules.
+    //
+    // Do not add a rule for /bridges/{bridgeId}/tokens: a signed-in client
+    // writing there directly bypasses the function's token validation, its
+    // per-bridge token limit and its rate limits.
     match /{document=**} {
       allow read, write: if false;
     }

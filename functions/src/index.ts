@@ -86,6 +86,13 @@ const RATE_LIMIT_WINDOW_MS = 60_000;
 /** Max register/unregister calls per bridge per window. */
 const RATE_LIMIT_TOKEN_MAX = 20;
 
+// ---------- Stored token limits ----------
+
+/** Max push tokens stored, and notified, per bridge. */
+const MAX_TOKENS_PER_BRIDGE = 20;
+/** Max length of the locale stored with a token. The app sends a language subtag such as "ja". */
+const MAX_LOCALE_LENGTH = 35;
+
 /**
  * Firestore-backed sliding-window rate limiter.
  * Uses a single document per bridge+op to track request timestamps.
@@ -172,6 +179,8 @@ function parseRelayBody(payload: unknown): RelayBody | null {
       return null;
     }
     const locale = asNonEmptyString(body.locale) ?? undefined;
+    // The locale is stored with the token, so its size is bounded here.
+    if (locale && locale.length > MAX_LOCALE_LENGTH) return null;
     return { op, bridgeId: "", token, platform, locale };
   }
 
@@ -189,7 +198,10 @@ function parseRelayBody(payload: unknown): RelayBody | null {
     const locale = asNonEmptyString(body.locale) ?? undefined;
     let tokenHashes: string[] | undefined;
     if (body.tokenHashes != null) {
-      if (!Array.isArray(body.tokenHashes) || body.tokenHashes.length > 20) {
+      if (
+        !Array.isArray(body.tokenHashes) ||
+        body.tokenHashes.length > MAX_TOKENS_PER_BRIDGE
+      ) {
         return null;
       }
       tokenHashes = [];
@@ -253,7 +265,7 @@ async function handleRegister(body: RegisterBody): Promise<void> {
   // Limit new tokens per bridge to prevent abuse. Existing tokens may still
   // refresh their platform or locale after the bridge reaches this limit.
   const existingTokens = await db.collection(`bridges/${body.bridgeId}/tokens`).count().get();
-  if (existingTokens.data().count >= 20) {
+  if (existingTokens.data().count >= MAX_TOKENS_PER_BRIDGE) {
     throw new RelayHttpError(409, "token_limit_exceeded");
   }
 
@@ -282,7 +294,13 @@ async function handleNotify(body: NotifyBody): Promise<{
   failureCount: number;
   deletedInvalidTokens: number;
 }> {
-  const snapshot = await db.collection(`bridges/${body.bridgeId}/tokens`).get();
+  // A bridge never holds more tokens than registration allows, so the read
+  // and the fan-out below are bounded by the same number, whatever the
+  // collection contains.
+  const snapshot = await db
+    .collection(`bridges/${body.bridgeId}/tokens`)
+    .limit(MAX_TOKENS_PER_BRIDGE)
+    .get();
   const activeTokenHashes = body.tokenHashes == null
     ? null
     : new Set(body.tokenHashes);
@@ -298,7 +316,8 @@ async function handleNotify(body: NotifyBody): Promise<{
       return tokenLocale === body.locale || tokenLocale == null;
     })
     .map((d) => asNonEmptyString(d.get("token")))
-    .filter((token): token is string => token != null);
+    // Only what registration would have accepted is sent to FCM.
+    .filter((token): token is string => token != null && isValidFcmToken(token));
   if (tokens.length === 0) {
     return {
       tokenCount: 0,

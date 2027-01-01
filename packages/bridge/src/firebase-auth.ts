@@ -10,10 +10,12 @@
  *
  * Credentials are persisted to ~/.ccpocket/firebase-credentials.json
  * so that Bridge restarts reuse the same UID instead of creating
- * a new anonymous account each time.
+ * a new anonymous account each time. The refresh token in that file lets
+ * its holder act as this Bridge towards the push relay, so the file is
+ * readable only by the Bridge's user.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -61,9 +63,24 @@ function isRecoverableRefreshError(err: unknown): boolean {
   return err instanceof FirebaseTokenRefreshError && err.status === 400;
 }
 
+/**
+ * Older versions wrote the credentials file with the default mode, readable
+ * by other local users, and writing to an existing file keeps its mode.
+ * Has no effect on Windows, which has no POSIX modes.
+ */
+function restrictToOwner(credentialsFile: string): void {
+  try {
+    chmodSync(credentialsFile, 0o600);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    console.warn("[firebase-auth] Failed to restrict credentials file permissions:", err);
+  }
+}
+
 function loadCredentials(credentialsFile: string): PersistedCredentials | null {
   try {
     if (!existsSync(credentialsFile)) return null;
+    restrictToOwner(credentialsFile);
     const raw = readFileSync(credentialsFile, "utf-8");
     const data = JSON.parse(raw) as Partial<PersistedCredentials>;
     if (typeof data.uid === "string" && typeof data.refreshToken === "string") {
@@ -77,8 +94,13 @@ function loadCredentials(credentialsFile: string): PersistedCredentials | null {
 
 function saveCredentials(credentialsFile: string, creds: PersistedCredentials): void {
   try {
-    mkdirSync(dirname(credentialsFile), { recursive: true });
-    writeFileSync(credentialsFile, JSON.stringify(creds, null, 2), "utf-8");
+    mkdirSync(dirname(credentialsFile), { recursive: true, mode: 0o700 });
+    // Tighten an existing file first so the token never lands in a readable one.
+    restrictToOwner(credentialsFile);
+    writeFileSync(credentialsFile, JSON.stringify(creds, null, 2), {
+      encoding: "utf-8",
+      mode: 0o600,
+    });
   } catch (err) {
     console.warn("[firebase-auth] Failed to persist credentials:", err);
   }

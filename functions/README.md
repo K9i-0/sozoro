@@ -25,3 +25,13 @@ npm run functions:deploy
 
 `firebase.json` の predeploy hook がデプロイ前にFunctionsをビルドする。
 デプロイ先は `ccpocket-ca33b` で、CDは使用せず手動で実行する。
+
+### Firestore ルール
+
+`firestore.rules` は上のコマンドでは反映されない。変更したら別途デプロイし、Firebase コンソールで反映後のルールを確認する。
+
+```bash
+firebase deploy --only firestore:rules --project ccpocket-ca33b
+```
+
+Firestore を読み書きするのは Functions（Admin SDK）だけで、クライアントからのアクセスはすべて拒否する。
