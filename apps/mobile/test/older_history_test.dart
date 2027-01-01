@@ -32,6 +32,7 @@ class _Bridge extends BridgeService {
   final requests = <Map<String, dynamic>>[];
   final _messages = StreamController<ServerMessage>.broadcast();
   bool answers = true;
+  Map<String, dynamic>? edit;
 
   @override
   bool supportsSessionTranscript = true;
@@ -49,6 +50,7 @@ class _Bridge extends BridgeService {
   @override
   void send(ClientMessage message) {
     final request = jsonDecode(message.toJson()) as Map<String, dynamic>;
+    if (request['type'] == 'edit_message') edit = request;
     if (request['type'] != 'get_session_transcript') return;
     requests.add(request);
     if (answers) answer(request);
@@ -193,6 +195,29 @@ void main() {
       .map(_number)
       .toList();
   List<int?> latest() => cubit.state.entries.map(_number).toList();
+
+  test(
+    'editing a paged message sends its UUID and removes later turns',
+    () async {
+      open(_rows(530));
+      await receive([_history(430, 530, older: true)]);
+      await loadOlder();
+      final target = cubit.state.olderHistory.entries
+          .whereType<UserChatEntry>()
+          .firstWhere((entry) => entry.messageUuid == 'u250');
+      cubit.editMessage(target, 'changed');
+      expect(bridge.edit?['targetUuid'], 'u250');
+      expect(bridge.edit?['text'], 'changed');
+      expect(cubit.state.olderHistory.isEmpty, isTrue);
+      expect(cubit.state.olderHistoryAvailable, isTrue);
+      expect(cubit.state.entries.take(20).map(_number), _range(230, 250));
+      expect(cubit.state.entries, hasLength(21));
+      expect(
+        (cubit.state.entries.last as UserChatEntry).status,
+        MessageStatus.sending,
+      );
+    },
+  );
 
   group('scrolling up', () {
     test('loads page after page up to the first message', () async {

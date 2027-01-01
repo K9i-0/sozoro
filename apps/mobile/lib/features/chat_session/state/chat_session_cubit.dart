@@ -2895,13 +2895,36 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
     final trimmed = text.trim();
     if (targetUuid == null || trimmed.isEmpty) return;
     final index = state.entries.indexWhere((e) => identical(e, entry));
-    if (index < 0) return;
+    final fromPage = index < 0;
+    final Iterable<ChatEntry> before;
+    var olderAvailable = state.olderHistoryAvailable;
+    if (fromPage) {
+      // Until the Bridge confirms the rewind, keep only the contiguous
+      // history before the edit. A dropped page is not a live chat entry.
+      final older = state.olderHistory.entries.toList();
+      final target = older.indexWhere((e) => identical(e, entry));
+      if (target < 0) return;
+      final start = math.max(
+        older.lastIndexWhere(isDroppedHistory, target) + 1,
+        target - chatHistoryPageSize,
+      );
+      before = older.sublist(start, target);
+      olderAvailable = olderAvailable || start > 0;
+      _forgetPastEntries();
+      _pastEntryCount = before.length;
+      _pastEntriesMoved = true;
+    } else {
+      before = state.entries.take(index);
+      _pastEntryCount = math.min(_pastEntryCount, index);
+    }
     final clientMessageId = generateUuidV4();
     _pendingEditClientMessageId = clientMessageId;
     emit(
       state.copyWith(
+        olderHistory: fromPage ? const OlderHistory() : state.olderHistory,
+        olderHistoryAvailable: olderAvailable,
         entries: [
-          ...state.entries.take(index),
+          ...before,
           UserChatEntry(
             trimmed,
             sessionId: sessionId,
