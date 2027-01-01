@@ -30,6 +30,7 @@ import '../../providers/unseen_sessions_cubit.dart';
 import '../../router/app_router.dart';
 import '../../services/app_update_service.dart';
 import '../../services/bridge_endpoint_probe.dart';
+import '../../services/pairing/bridge_key_proof.dart';
 import '../../services/bridge_service.dart';
 import '../../services/hidden_projects_store.dart';
 import '../../services/machine_manager_service.dart'
@@ -60,6 +61,7 @@ import 'widgets/worker_visibility.dart';
 import 'state/session_list_state.dart';
 import 'services/session_start_defaults_store.dart';
 import 'widgets/connect_form.dart';
+import 'widgets/bridge_pairing_dialog.dart';
 import 'widgets/external_connection_dialog.dart';
 import 'widgets/home_content.dart';
 import 'widgets/machine_edit_sheet.dart';
@@ -858,12 +860,128 @@ class _SessionListScreenState extends State<SessionListScreen>
     try {
       final accepted =
           mounted &&
-          await _confirmExternalConnection(params, addedByHand: addedByHand);
+          (params.pairingSecret == null
+              ? await _confirmExternalConnection(
+                  params,
+                  addedByHand: addedByHand,
+                )
+              : await _connectWithPairingQrCode(params));
       if (!accepted && resumeAutoConnectIfDeclined && mounted) {
         unawaited(_loadPreferencesAndAutoConnect());
       }
     } finally {
       done.complete();
+    }
+  }
+
+  /// Connects with a one-time QR code read by the scanner inside the app.
+  ///
+  /// Scanning is the user's decision to connect to the address in the code, so
+  /// there is no further question. Whoever answers there has proven to know
+  /// the secret of the code. A saved machine still keeps a stricter transport,
+  /// and a different stored API key until the user agrees to replace it.
+  Future<bool> _connectWithPairingQrCode(ConnectionParams params) async {
+    final endpoint = Uri.parse(params.serverUrl);
+    final useSsl = endpoint.scheme == 'wss';
+    final port = endpoint.hasPort ? endpoint.port : (useSsl ? 443 : 80);
+    final outcome = await showBridgePairingDialog(
+      context,
+      wsUrl: params.serverUrl,
+      secret: params.pairingSecret,
+    );
+    if (outcome is! BridgePaired || !mounted) return false;
+    return _usePairedKey(
+      url: params.serverUrl,
+      host: endpoint.host,
+      port: port,
+      useSsl: useSsl,
+      apiKey: outcome.apiKey,
+    );
+  }
+
+  /// Stores the key a Bridge handed over and connects with it.
+  Future<bool> _usePairedKey({
+    required String url,
+    required String host,
+    required int port,
+    required bool useSsl,
+    required String apiKey,
+  }) async {
+    final cubit = context.read<MachineManagerCubit?>();
+    await cubit?.waitUntilLoaded();
+    final saved = cubit?.findByHostPort(host, port);
+    final storedKey = saved == null ? null : await cubit!.getApiKey(saved.id);
+    if (!mounted) return false;
+    final changes = saved == null
+        ? const <SavedMachineChange>{}
+        : savedMachineChangesFor(
+            saved: saved,
+            storedApiKey: storedKey,
+            useSsl: useSsl,
+            connectionMode: useSsl
+                ? BridgeConnectionMode.secureOnly
+                : BridgeConnectionMode.standardOnly,
+            apiKey: apiKey,
+          );
+    if (saved == null || changes.isEmpty) {
+      await _connectWithParams(
+        url,
+        apiKey,
+        approvedSavedMachineChanges: const {},
+      );
+      return true;
+    }
+    if (changes.contains(SavedMachineChange.apiKeyReplacement)) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (_) =>
+            ReplaceSavedApiKeyDialog(machineName: saved.displayName),
+      );
+      if (confirmed != true || !mounted) return false;
+    }
+    await cubit!.recordConnection(
+      host: saved.host,
+      port: saved.port,
+      apiKey: apiKey,
+      approvedSavedMachineChanges: const {SavedMachineChange.apiKeyReplacement},
+    );
+    if (!mounted) return true;
+    await _connectToMachineConfig(cubit.getMachine(saved.id) ?? saved);
+    return true;
+  }
+
+  /// Pairs again with the Bridge that rejected the connection: it needs a key
+  /// the app does not have, or has a new one. The code entered at the Bridge
+  /// is the user's consent to replace a stored key.
+  Future<void> _pairRejectedBridge(MachineWithStatus rejectedMachine) async {
+    final machine = rejectedMachine.machine;
+    final rejected = Uri.tryParse(context.read<BridgeService>().lastUrl ?? '');
+    if (rejected == null || rejected.host.isEmpty) return;
+    final url = rejected
+        .replace(
+          queryParameters: {...rejected.queryParameters}..remove('token'),
+        )
+        .toString()
+        .replaceFirst(RegExp(r'\?$'), '');
+    final outcome = await showBridgePairingDialog(context, wsUrl: url);
+    if (!mounted) return;
+    switch (outcome) {
+      case BridgePaired(:final apiKey):
+        final cubit = context.read<MachineManagerCubit>();
+        await cubit.recordConnection(
+          host: machine.host,
+          port: machine.port,
+          apiKey: apiKey,
+          approvedSavedMachineChanges: const {
+            SavedMachineChange.apiKeyReplacement,
+          },
+        );
+        if (!mounted) return;
+        await _connectToMachineConfig(cubit.getMachine(machine.id) ?? machine);
+      case BridgePairingManual():
+        _editMachine(rejectedMachine);
+      case null:
+        break;
     }
   }
 
@@ -1098,6 +1216,36 @@ class _SessionListScreenState extends State<SessionListScreen>
     }
 
     if (!mounted) return;
+    // No key in hand, but the Bridge wants one: use the stored key of the
+    // machine, or get one from the Bridge.
+    if ((apiKey?.trim() ?? '').isEmpty && health != null) {
+      final endpoint = Uri.parse(url);
+      final useSsl = endpoint.scheme == 'wss';
+      final saved = machineManagerCubit?.findByHostPort(
+        endpoint.host,
+        endpoint.hasPort ? endpoint.port : (useSsl ? 443 : 80),
+      );
+      final stored = saved == null || (saved.useSsl && !useSsl)
+          ? null
+          : await machineManagerCubit!.getApiKey(saved.id);
+      if (!mounted) return;
+      if (stored != null && stored.trim().isNotEmpty) {
+        apiKey = stored;
+      } else if (health['auth'] == 'required') {
+        final outcome = await showBridgePairingDialog(context, wsUrl: url);
+        if (outcome == null || !mounted) return;
+        if (outcome is BridgePaired) apiKey = outcome.apiKey;
+      }
+    } else if (approvedSavedMachineChanges == null &&
+        (apiKey?.trim() ?? '').isNotEmpty) {
+      // Entered by hand for this address.
+      final endpoint = Uri.parse(url);
+      await BridgeKeyProof.forget(
+        endpoint.host,
+        endpoint.hasPort ? endpoint.port : 80,
+      );
+      if (!mounted) return;
+    }
     // Auto-save to Machines on successful health check (or user choosing to connect)
     final trimmedApiKey = apiKey?.trim() ?? '';
     if (shouldConfirmAutomaticWsWithApiKey(
@@ -3361,6 +3509,7 @@ class _SessionListScreenState extends State<SessionListScreen>
       onConnectToMachine: _connectToMachine,
       onStartMachine: _startMachine,
       onEditMachine: _editMachine,
+      onPairMachine: _pairRejectedBridge,
       onDeleteMachine: _deleteMachine,
       onToggleFavorite: _toggleFavorite,
       onUpdateMachine: _updateMachine,
@@ -3950,6 +4099,7 @@ class _ConnectFormWidget extends StatelessWidget {
   final ValueChanged<MachineWithStatus> onConnectToMachine;
   final ValueChanged<MachineWithStatus> onStartMachine;
   final ValueChanged<MachineWithStatus> onEditMachine;
+  final ValueChanged<MachineWithStatus> onPairMachine;
   final ValueChanged<MachineWithStatus> onDeleteMachine;
   final ValueChanged<MachineWithStatus> onToggleFavorite;
   final ValueChanged<MachineWithStatus> onUpdateMachine;
@@ -3975,6 +4125,7 @@ class _ConnectFormWidget extends StatelessWidget {
     required this.onConnectToMachine,
     required this.onStartMachine,
     required this.onEditMachine,
+    required this.onPairMachine,
     required this.onDeleteMachine,
     required this.onToggleFavorite,
     required this.onUpdateMachine,
@@ -4001,6 +4152,7 @@ class _ConnectFormWidget extends StatelessWidget {
       onConnectToMachine: onConnectToMachine,
       onStartMachine: onStartMachine,
       onEditMachine: onEditMachine,
+      onPairMachine: onPairMachine,
       onDeleteMachine: onDeleteMachine,
       onToggleFavorite: onToggleFavorite,
       onUpdateMachine: onUpdateMachine,

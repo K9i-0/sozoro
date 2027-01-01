@@ -29,6 +29,8 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'pairing/fake_pairing_bridge.dart';
+
 /// Records connection attempts instead of opening a WebSocket.
 class _RecordingBridgeService extends BridgeService {
   final connectUrls = <String>[];
@@ -100,6 +102,9 @@ class _Harness {
   final requests = <Uri>[];
   String? clipboard;
 
+  /// Answers `/pair/*`; the Bridge then also says that it needs a key.
+  FakePairingBridge? pairing;
+
   /// Hosts that answer `/health` over HTTP only.
   final withoutTls = <String>{};
 
@@ -115,12 +120,22 @@ class _Harness {
       () => body(h),
       () => MockClient((request) async {
         h.requests.add(request.url);
+        final pairing = h.pairing;
+        if (pairing != null && request.url.path.startsWith('/pair/')) {
+          return pairing.handle(request);
+        }
         final answers =
             request.url.path == '/health' &&
             !(request.url.scheme == 'https' &&
                 h.withoutTls.contains(request.url.host));
         return answers
-            ? http.Response(jsonEncode({'status': 'ok'}), 200)
+            ? http.Response(
+                jsonEncode({
+                  'status': 'ok',
+                  if (pairing != null) 'auth': 'required',
+                }),
+                200,
+              )
             : http.Response('', 404);
       }),
     );
@@ -721,6 +736,180 @@ void main() {
         expect(h.machines.findByHostPort(_linkHost, 8798), isNotNull);
         expect(h.prefs.getString('bridge_url'), _linkUrl);
         debugDefaultTargetPlatformOverride = null;
+      });
+    });
+  });
+
+  group('pairing without an API key at hand', () {
+    const pairingDialog = ValueKey('bridge_pairing_dialog');
+    const codeText = ValueKey('bridge_pairing_code');
+    const secret = 'FAaUKRUKvL8kTEwvssTEag';
+
+    ConnectionParams scanned() =>
+        ConnectionUrlParser.parse(
+              '1*SOZORO*$secret*'
+              '${base64Url.encode(utf8.encode(_linkUrl)).replaceAll('=', '')}',
+              origin: ConnectionParamsOrigin.qrCode,
+            )!
+            as ConnectionParams;
+
+    String shownCode(WidgetTester tester) =>
+        tester.widget<Text>(find.byKey(codeText)).data!.replaceAll(' ', '');
+
+    testWidgets('a one-time QR code connects without any question', (tester) {
+      return _Harness.run((h) async {
+        h.pairing = FakePairingBridge()..secret = secret;
+        await h.init();
+        await h.pump(tester);
+        h.notifier.value = scanned();
+        await h.settle(tester);
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(h.bridge.connectUrls, ['$_linkUrl?token=paired-key']);
+        final saved = h.machines.findByHostPort(_linkHost, 8798)!;
+        expect(await h.machines.getApiKey(saved.id), 'paired-key');
+        // The Bridge has shown that it never needs the key itself.
+        expect(h.prefs.getStringList('bridge_key_proof_endpoints_v1'), [
+          '$_linkHost:8798',
+        ]);
+      });
+    });
+
+    testWidgets('a used QR code goes on with a code', (tester) {
+      return _Harness.run((h) async {
+        final bridge = h.pairing = FakePairingBridge();
+        await h.init();
+        await h.pump(tester);
+        h.notifier.value = scanned();
+        await h.settle(tester);
+
+        expect(shownCode(tester), bridge.code);
+        expect(find.textContaining('already used'), findsOneWidget);
+        // No manual entry: see BridgePairingDialog.
+        expect(find.text('Enter an API key'), findsNothing);
+        bridge.approved = true;
+        await tester.pump(const Duration(seconds: 2));
+        await h.settle(tester);
+        expect(h.bridge.connectUrls, ['$_linkUrl?token=paired-key']);
+      });
+    });
+
+    testWidgets('a QR code replaces a different stored key only when asked', (
+      tester,
+    ) {
+      return _Harness.run((h) async {
+        h.pairing = FakePairingBridge()..secret = secret;
+        await h.init();
+        final saved = await h.machines.recordConnection(
+          host: _linkHost,
+          port: 8798,
+          apiKey: 'stored-key',
+          useSsl: false,
+          connectionMode: BridgeConnectionMode.standardOnly,
+        );
+        await h.pump(tester);
+        h.notifier.value = scanned();
+        await h.settle(tester);
+        expect(find.byKey(_replaceKeyDialog), findsOneWidget);
+        expect(await h.machines.getApiKey(saved.id), 'stored-key');
+
+        await h.tap(tester, _replaceKeyConfirmButton);
+        expect(await h.machines.getApiKey(saved.id), 'paired-key');
+        expect(h.bridge.connectUrls, ['$_linkUrl?token=paired-key']);
+      });
+    });
+
+    testWidgets('a QR code that an old or foreign server answers fails '
+        'without asking for a key', (tester) {
+      return _Harness.run((h) async {
+        h.pairing = FakePairingBridge()..old = true;
+        await h.init();
+        await h.pump(tester);
+        h.notifier.value = scanned();
+        await h.settle(tester);
+        expect(
+          find.byKey(const ValueKey('bridge_pairing_error')),
+          findsOneWidget,
+        );
+        expect(find.text('Enter an API key'), findsNothing);
+        expect(h.machines.currentMachines, isEmpty);
+      });
+    });
+
+    testWidgets('a link asks first, then shows a code until it is entered at '
+        'the Bridge', (tester) {
+      return _Harness.run((h) async {
+        final bridge = h.pairing = FakePairingBridge();
+        await h.init();
+        await h.pump(tester);
+        h.notifier.value = ConnectionParams(serverUrl: _linkUrl);
+        await h.settle(tester);
+        expect(bridge.paths, isEmpty);
+        await h.tap(tester, _connectButton);
+
+        expect(shownCode(tester), bridge.code);
+        expect(find.textContaining('approve --port 8798'), findsOneWidget);
+        expect(h.bridge.connectUrls, isEmpty);
+        expect(h.machines.currentMachines, isEmpty);
+
+        bridge.approved = true;
+        await tester.pump(const Duration(seconds: 2));
+        await h.settle(tester);
+        expect(find.byKey(pairingDialog), findsNothing);
+        expect(h.bridge.connectUrls, ['$_linkUrl?token=paired-key']);
+      });
+    });
+
+    testWidgets('a link to a machine with a stored key uses that key', (
+      tester,
+    ) {
+      return _Harness.run((h) async {
+        final bridge = h.pairing = FakePairingBridge();
+        await h.init();
+        await h.saveOwnBridge();
+        await h.pump(tester);
+        h.notifier.value = ConnectionParams(serverUrl: _ownUrl);
+        await h.settle(tester);
+        await h.tap(tester, _connectButton);
+        expect(bridge.paths, isEmpty);
+        expect(h.bridge.connectUrls, ['$_ownUrl?token=own-key']);
+      });
+    });
+
+    testWidgets('an older Bridge is connected to as before', (tester) {
+      return _Harness.run((h) async {
+        h.pairing = FakePairingBridge()..old = true;
+        await h.init();
+        await h.pump(tester);
+        h.notifier.value = ConnectionParams(serverUrl: _linkUrl);
+        await h.settle(tester);
+        await h.tap(tester, _connectButton);
+        expect(find.byKey(pairingDialog), findsNothing);
+        expect(h.bridge.connectUrls, [_linkUrl]);
+      });
+    });
+
+    testWidgets('refusal and a changed answer end the attempt', (tester) {
+      return _Harness.run((h) async {
+        final bridge = h.pairing = FakePairingBridge()..rejected = true;
+        await h.init();
+        await h.pump(tester);
+        h.notifier.value = ConnectionParams(serverUrl: _linkUrl);
+        await h.settle(tester);
+        await h.tap(tester, _connectButton);
+        await tester.pump(const Duration(seconds: 2));
+        await h.settle(tester);
+        expect(find.textContaining('refused'), findsOneWidget);
+
+        bridge.dishonest = true;
+        await h.tap(tester, const ValueKey('bridge_pairing_retry_button'));
+        expect(find.textContaining('could not be verified'), findsOneWidget);
+        expect(find.byKey(codeText), findsNothing);
+        expect(find.text('Enter an API key'), findsNothing);
+
+        await h.tap(tester, const ValueKey('bridge_pairing_cancel_button'));
+        expect(h.bridge.connectUrls, isEmpty);
+        expect(h.machines.currentMachines, isEmpty);
       });
     });
   });

@@ -5,7 +5,10 @@ import 'dart:io';
 import 'package:ccpocket/models/messages.dart';
 import 'package:ccpocket/services/database_service.dart';
 import 'package:ccpocket/services/prompt_history_service.dart';
+import 'package:ccpocket/services/pairing/bridge_key_proof.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 void main() {
@@ -58,6 +61,70 @@ void main() {
 
     await channel.sink.close();
     await server.close(force: true);
+  });
+
+  test('syncs over plain ws without sending the saved API key', () async {
+    SharedPreferences.setMockInitialValues({});
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final requests = <String>[];
+    Uri? socketUri;
+    server.listen((request) async {
+      requests.add('${request.uri} ${request.headers}');
+      if (request.uri.path == '/auth/challenge') {
+        request.response.write(jsonEncode({'nonce': 'n1'}));
+        await request.response.close();
+        return;
+      }
+      socketUri = request.uri;
+      final socket = await WebSocketTransformer.upgrade(request);
+      socket.listen((raw) {
+        requests.add(raw as String);
+        final type = (jsonDecode(raw) as Map<String, dynamic>)['type'];
+        if (type == 'client_capabilities') {
+          socket.add(
+            jsonEncode({
+              'type': 'session_list',
+              'sessions': <Object>[],
+              'protocolVersion': 1,
+              'minimumProtocolVersion': 1,
+            }),
+          );
+        } else if (type == 'sync_prompt_history') {
+          socket.add(
+            jsonEncode({
+              'type': 'prompt_history_sync_result',
+              'success': true,
+              'bridgeInstanceId': 'bridge-1',
+              'revision': 1,
+              'fullSnapshot': true,
+              'entries': <Object>[],
+            }),
+          );
+        }
+      });
+    });
+
+    final service = PromptHistoryService(
+      DatabaseService(databasePathOverride: inMemoryDatabasePath),
+    );
+    // 0.0.0.0 reaches this machine, but is not a loopback address to the app.
+    final synced = await service.syncBridge(
+      PromptHistorySyncTarget(
+        bridgeId: 'saved',
+        bridgeUrl: 'ws://0.0.0.0:${server.port}?token=saved-secret',
+        bridgeName: 'Bridge',
+      ),
+    );
+
+    expect(synced, 'bridge-1');
+    expect(socketUri!.queryParameters, {
+      'auth_nonce': 'n1',
+      'auth_proof': BridgeKeyProof.proof('saved-secret', 'ws', 'n1'),
+    });
+    expect(requests.join(), isNot(contains('saved-secret')));
   });
 
   test('bridgeIdForUrl canonicalizes IPv6 and default ports', () {

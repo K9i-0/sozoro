@@ -80,8 +80,9 @@ class _ConnectedBridgeToolsCardState extends State<ConnectedBridgeToolsCard> {
       refresh ? '$baseUrl/tools?refresh=1' : '$baseUrl/tools',
     );
     try {
+      final headers = await widget.bridge.authHeadersFor('GET', uri);
       final response = await _client
-          .get(uri, headers: widget.bridge.bridgeAuthHeaders)
+          .get(uri, headers: headers)
           .timeout(const Duration(seconds: 20));
       if (!mounted || generation != _generation) return;
       if (response.statusCode == 404) {

@@ -16,6 +16,7 @@ import '../models/protocol_version.dart';
 import '../utils/network_endpoint.dart';
 import 'bridge_service_base.dart';
 import 'file_index_cache_service.dart';
+import 'pairing/bridge_key_proof.dart';
 import 'session_pending_input_state.dart';
 import 'session_runtime_store.dart';
 import 'bridge_service_helpers.dart';
@@ -1277,7 +1278,7 @@ class BridgeService implements BridgeServiceBase {
     this.staleConnectAttemptAge = const Duration(seconds: 2),
     this._fileIndexCache,
     WebSocketChannel Function(Uri uri)? channelFactory,
-  }) : _channelFactory = channelFactory ?? WebSocketChannel.connect {
+  }) : _channelFactory = channelFactory ?? BridgeKeyProof.connect {
     unawaited(_ensureOfflineQueueRestored());
   }
 
@@ -1433,6 +1434,15 @@ class BridgeService implements BridgeServiceBase {
   Map<String, String> get bridgeAuthHeaders {
     final token = _currentApiToken;
     return token == null ? const {} : {'Authorization': 'Bearer $token'};
+  }
+
+  /// Like [bridgeAuthHeaders], for one [method] request to [url], without
+  /// showing the API key to an unencrypted network.
+  Future<Map<String, String>> authHeadersFor(String method, Uri url) async {
+    final token = _currentApiToken;
+    return token == null
+        ? bridgeAuthHeaders
+        : await BridgeKeyProof.headers(method, url, token);
   }
 
   String? get _currentApiToken {
@@ -6667,10 +6677,12 @@ class BridgeService implements BridgeServiceBase {
     if (baseUrl == null) return null;
 
     try {
+      final url = Uri.parse('$baseUrl/api/gallery/upload');
+      final auth = await authHeadersFor('POST', url);
       final response = await http
           .post(
-            Uri.parse('$baseUrl/api/gallery/upload'),
-            headers: {'Content-Type': 'application/json', ...bridgeAuthHeaders},
+            url,
+            headers: {'Content-Type': 'application/json', ...auth},
             body: jsonEncode({
               'base64': base64Data,
               'mimeType': mimeType,
@@ -6700,11 +6712,10 @@ class BridgeService implements BridgeServiceBase {
     if (baseUrl == null) return false;
 
     try {
+      final url = Uri.parse('$baseUrl/api/gallery/$id');
+      final auth = await authHeadersFor('DELETE', url);
       final response = await http
-          .delete(
-            Uri.parse('$baseUrl/api/gallery/$id'),
-            headers: bridgeAuthHeaders,
-          )
+          .delete(url, headers: auth)
           .timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {

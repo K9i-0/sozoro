@@ -138,6 +138,39 @@ class LocalBridgeClient {
   Future<LocalBridgePairing> pairing() async =>
       LocalBridgePairing.fromJson(await _admin('GET', '/pairing'));
 
+  /// A one-time secret for a pairing QR code.
+  Future<LocalBridgePairingTicket> createPairingTicket() async =>
+      LocalBridgePairingTicket.fromJson(
+        await _admin('POST', '/admin/pairing/tickets'),
+      );
+
+  /// Devices waiting for approval, and whether [ticketId] was used.
+  Future<LocalBridgePairingActivity> pairingActivity({
+    String? ticketId,
+  }) async => LocalBridgePairingActivity.fromJson(
+    await _admin(
+      'GET',
+      '/admin/pairing/requests',
+      query: {'ticket': ?ticketId},
+    ),
+  );
+
+  /// Hand the API key to the waiting device that shows [code].
+  Future<LocalBridgePairingRequest> approvePairing(String code) async {
+    final json = await _admin(
+      'POST',
+      '/admin/pairing/approve',
+      body: {'code': code},
+    );
+    final device = json['device'];
+    return LocalBridgePairingRequest.fromJson(
+      device is Map ? device.cast<String, Object?>() : const {},
+    );
+  }
+
+  Future<void> rejectPairing(String id) =>
+      _admin('POST', '/admin/pairing/reject', body: {'id': id});
+
   /// Tools report; needs the API key from [pairing] unless auth is off.
   ///
   /// The Bridge caches the report briefly; [refresh] forces new checks.

@@ -13,6 +13,7 @@ import '../models/machine.dart';
 import '../utils/network_endpoint.dart';
 import '../utils/uuid_v4.dart';
 import 'bridge_endpoint_probe.dart';
+import 'pairing/bridge_key_proof.dart';
 import 'ssh_host_keys.dart';
 
 // Part of the signature of [MachineManagerService.recordConnection].
@@ -696,6 +697,10 @@ class MachineManagerService {
       await _secureStorage.write(
         key: '$_secureKeyPrefix${machine.id}_api',
         value: apiKey,
+      );
+      await BridgeKeyProof.forget(
+        normalizedMachine.host,
+        normalizedMachine.port,
       );
     }
 

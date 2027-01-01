@@ -27,6 +27,13 @@ class FakeLocalBridge {
   Set<String> liveSettings = {};
 
   bool legacyFileAccess = false;
+
+  /// `/admin/pairing/*`; off like a Bridge that predates it.
+  bool pairingSupported = false;
+  int ticketsIssued = 0;
+  String ticketState = 'active';
+  List<Map<String, Object?>> pairingRequests = [];
+  String pairingCode = '123456';
   final requests = <http.Request>[];
 
   bool get restartRequired =>
@@ -216,6 +223,29 @@ class FakeLocalBridge {
           return _json({'error': 'api_key_configured'}, 409);
         }
         return _json({'restartRequired': true});
+      case 'POST /admin/pairing/tickets' when pairingSupported:
+        ticketState = 'active';
+        ticketsIssued += 1;
+        return _json({
+          'id': 'ticket-$ticketsIssued',
+          'secret': 'AAAAAAAAAAAAAAAAAAAAA$ticketsIssued',
+          'expiresAt': DateTime.now()
+              .add(const Duration(minutes: 10))
+              .millisecondsSinceEpoch,
+        });
+      case 'GET /admin/pairing/requests' when pairingSupported:
+        return _json({
+          'requests': pairingRequests,
+          if (request.url.queryParameters.containsKey('ticket'))
+            'ticket': ticketState,
+        });
+      case 'POST /admin/pairing/approve' when pairingSupported:
+        if ((jsonDecode(request.body) as Map)['code'] != pairingCode) {
+          return _json({'error': 'code_mismatch'}, 409);
+        }
+        final device = pairingRequests.single;
+        pairingRequests = [];
+        return _json({'device': device});
       case 'GET /admin/logs':
         return _json({
           'entries': [

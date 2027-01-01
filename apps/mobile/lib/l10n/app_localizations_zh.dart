@@ -139,7 +139,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String bridgeAuthRequiredBody(String host) {
-    return '连接 $host 需要 API 密钥。请在要连接的 Mac 或 PC 上执行下面的命令，然后扫描显示的二维码或输入 API 密钥。';
+    return '连接 $host 需要 API 密钥。请使用代码连接，或在要连接的 Mac 或 PC 上执行下面的命令，然后在应用内扫描显示的二维码。';
   }
 
   @override
@@ -5717,6 +5717,93 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get clipboardConnectInvalid =>
       '剪贴板中未找到 Sozoro 连接链接。请从 Mac 版 Sozoro 复制配对链接（ccpocket://connect?...）或 Bridge 连接地址。';
+
+  @override
+  String bridgePairingTitle(String host) {
+    return '连接到 $host';
+  }
+
+  @override
+  String get bridgePairingConnecting => '正在安全连接…';
+
+  @override
+  String get bridgePairingCodeBody => '请在要连接的 Mac 或 PC 上输入此代码：';
+
+  @override
+  String get bridgePairingCodeApp => 'Mac 版 Sozoro：设置中的“这台 Mac 的 Bridge”';
+
+  @override
+  String get bridgePairingCodeTerminal => '或在终端中：';
+
+  @override
+  String get bridgePairingWaiting => '正在等待输入代码…';
+
+  @override
+  String get bridgePairingTicketUsed => '此二维码已过期或已被使用。您可以改用代码连接。';
+
+  @override
+  String get bridgePairingUnreachable =>
+      '无法连接到此 Mac 或 PC。请确认两台设备位于同一网络或 Tailscale 中。';
+
+  @override
+  String get bridgePairingExpired => '代码在输入前已过期。';
+
+  @override
+  String get bridgePairingRejected => '该请求已在 Mac 或 PC 上被拒绝。';
+
+  @override
+  String get bridgePairingBusy => '请求过多，请一分钟后重试。';
+
+  @override
+  String get bridgePairingUntrusted => '无法验证连接。此网络上的通信可能被篡改。请勿在此输入 API 密钥。';
+
+  @override
+  String get bridgePairingWithCode => '使用代码连接';
+
+  @override
+  String get bridgePairingEnterKey => '输入 API 密钥';
+
+  @override
+  String get localBridgePairingOneTime => '请使用 Sozoro 应用内的扫描器。仅限一台设备，10 分钟内有效。';
+
+  @override
+  String get localBridgePairingUsed => '已有设备使用此二维码连接。';
+
+  @override
+  String get localBridgePairingNewQr => '显示新的二维码';
+
+  @override
+  String get localBridgePairingUseLinkQr => '适用于相机应用或旧版本的二维码';
+
+  @override
+  String get localBridgePairingUseOneTimeQr => '适用于应用内扫描器的二维码';
+
+  @override
+  String get localBridgePairingLinkHint =>
+      '此二维码和链接仅包含地址。请在此输入手机上显示的 6 位代码。旧版本需要输入 API 密钥。';
+
+  @override
+  String get localBridgePairingRequestTitle => '有设备请求连接';
+
+  @override
+  String get localBridgePairingRequestBody => '如果这是您的设备，请输入其显示的 6 位代码。';
+
+  @override
+  String get localBridgePairingCodeLabel => '6 位代码';
+
+  @override
+  String get localBridgePairingApprove => '允许';
+
+  @override
+  String get localBridgePairingReject => '拒绝';
+
+  @override
+  String get localBridgePairingMismatch => '没有等待中的设备显示此代码。请确认后重试。';
+
+  @override
+  String localBridgePairingApproved(String name) {
+    return '已允许 $name 连接。';
+  }
 
   @override
   String get guideMacHomebrewToggle => '使用 Homebrew 安装';

@@ -141,7 +141,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String bridgeAuthRequiredBody(String host) {
-    return '$host requires an API key. Run this command on that Mac or PC, then scan the QR code it shows or enter the API key.';
+    return '$host requires an API key. Connect with a code, or run this command on that Mac or PC and scan the QR code it shows.';
   }
 
   @override
@@ -696,7 +696,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String externalConnectReplaceKeyBody(String name) {
-    return 'The API key saved for \"$name\" will be replaced by the one in the link. Do this only if you changed the key on that Mac or PC.';
+    return 'The API key saved for \"$name\" will be replaced by the new one. Do this only if you changed the key on that Mac or PC.';
   }
 
   @override
@@ -6009,6 +6009,103 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get clipboardConnectInvalid =>
       'No Sozoro connection link found in clipboard. Copy the pairing link from Sozoro on Mac (ccpocket://connect?...) or your Bridge terminal.';
+
+  @override
+  String bridgePairingTitle(String host) {
+    return 'Connect to $host';
+  }
+
+  @override
+  String get bridgePairingConnecting => 'Connecting securely…';
+
+  @override
+  String get bridgePairingCodeBody =>
+      'Enter this code on the Mac or PC you are connecting to:';
+
+  @override
+  String get bridgePairingCodeApp =>
+      'In Sozoro for Mac: Settings, \"Bridge on this Mac\"';
+
+  @override
+  String get bridgePairingCodeTerminal => 'Or in its terminal:';
+
+  @override
+  String get bridgePairingWaiting => 'Waiting for the code to be entered…';
+
+  @override
+  String get bridgePairingTicketUsed =>
+      'This QR code has expired or was already used. You can connect with a code instead.';
+
+  @override
+  String get bridgePairingUnreachable =>
+      'Could not reach this Mac or PC. Check that both devices are on the same network or Tailscale.';
+
+  @override
+  String get bridgePairingExpired => 'The code expired before it was entered.';
+
+  @override
+  String get bridgePairingRejected =>
+      'The request was refused on the Mac or PC.';
+
+  @override
+  String get bridgePairingBusy => 'Too many requests. Try again in a minute.';
+
+  @override
+  String get bridgePairingUntrusted =>
+      'The connection could not be verified. Something on this network may be interfering. Do not enter an API key here.';
+
+  @override
+  String get bridgePairingWithCode => 'Connect with a code';
+
+  @override
+  String get bridgePairingEnterKey => 'Enter an API key';
+
+  @override
+  String get localBridgePairingOneTime =>
+      'Use the scanner inside Sozoro. The code works for one device and for 10 minutes.';
+
+  @override
+  String get localBridgePairingUsed => 'A device used this QR code.';
+
+  @override
+  String get localBridgePairingNewQr => 'Show a new QR code';
+
+  @override
+  String get localBridgePairingUseLinkQr =>
+      'QR code for the camera app or older versions';
+
+  @override
+  String get localBridgePairingUseOneTimeQr =>
+      'QR code for the scanner inside Sozoro';
+
+  @override
+  String get localBridgePairingLinkHint =>
+      'This QR code and the link contain only the address. The phone then shows a 6-digit code to enter here. Older versions ask for the API key.';
+
+  @override
+  String get localBridgePairingRequestTitle => 'A device wants to connect';
+
+  @override
+  String get localBridgePairingRequestBody =>
+      'If this is your device, enter the 6-digit code it shows.';
+
+  @override
+  String get localBridgePairingCodeLabel => '6-digit code';
+
+  @override
+  String get localBridgePairingApprove => 'Allow';
+
+  @override
+  String get localBridgePairingReject => 'Refuse';
+
+  @override
+  String get localBridgePairingMismatch =>
+      'No waiting device shows this code. Check it and try again.';
+
+  @override
+  String localBridgePairingApproved(String name) {
+    return '$name can now connect.';
+  }
 
   @override
   String get guideMacHomebrewToggle => 'Prefer Homebrew?';
