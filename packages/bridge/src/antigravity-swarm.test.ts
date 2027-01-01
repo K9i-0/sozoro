@@ -817,14 +817,21 @@ describe("AntigravityProcess with a swarm", () => {
 
   it("allows a worker's request under a grant given for the session", async () => {
     const { proc, transport } = await startSwarm(appDataDir());
-    const ask = (id: number, toolCallId: string) =>
+    // As recorded from agy 1.5.13: the worker's edit names its file.
+    const ask = (id: number, toolCallId: string, path = "/workspace/a.txt") =>
       transport.emit("message", {
         jsonrpc: "2.0",
         id,
         method: "session/request_permission",
         params: {
           sessionId: WRITER_A,
-          toolCall: { toolCallId, kind: "edit", title: "File a.txt" },
+          toolCall: {
+            toolCallId,
+            kind: "edit",
+            title: "File a.txt",
+            locations: [{ path }],
+            rawInput: { Content: "a", Path: path },
+          },
           options: [{ optionId: "allow", kind: "allow_once" }],
         },
       });
@@ -836,6 +843,11 @@ describe("AntigravityProcess with a swarm", () => {
       result: { outcome: { outcome: "selected", optionId: "allow" } },
     });
     expect(proc.getPendingPermissions()).toEqual([]);
+    // The grant reaches no further for a worker than for the coordinator.
+    ask(87, "worker_call_12", "/workspace/.git/config");
+    expect(proc.getPendingPermissions().map((p) => p.toolUseId)).toEqual([
+      "worker_call_12",
+    ]);
     proc.stop();
   });
 

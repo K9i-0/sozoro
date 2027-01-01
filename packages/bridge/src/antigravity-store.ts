@@ -18,6 +18,7 @@ export interface AntigravityCompactionRecord {
 
 /** Session-scoped "always allow" grants remembered by the Bridge. */
 export interface AntigravityPermissionGrants {
+  /** File edits in the session's working directories (see isSessionEditGrantPath). */
   allowEdits?: boolean;
   commands?: string[];
   mcpTools?: string[];

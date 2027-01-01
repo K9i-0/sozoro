@@ -274,7 +274,7 @@ function directoryId(path: string): string | undefined {
  * `/Users/...`), so the directories from [path] upwards are compared with
  * [dir] by device and inode as well.
  */
-function isWithinDirectory(path: string, dir: string): boolean {
+export function isWithinDirectory(path: string, dir: string): boolean {
   if (isPathWithinAllowedDirectory(canonicalPath(path), canonicalPath(dir))) return true;
   const id = directoryId(dir);
   if (id === undefined) return false;

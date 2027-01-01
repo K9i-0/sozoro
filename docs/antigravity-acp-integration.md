@@ -566,7 +566,7 @@ Google ログインのテストセッションで20秒の `schedule` を設定�
 
 - [antigravity-process.ts](../packages/bridge/src/antigravity-process.ts): `agy acp` の起動、ACP の往復、Bridge メッセージへの変換。`CodexProcess` / `SdkProcess` と同じイベント（`message` / `status` / `exit` / `input_ready`）を出す。
   - ツール呼び出しは既存の表示に合わせる。コマンド実行は `Bash`、ファイル編集は `FileChange`（`oldText` / `newText` から共通 prefix/suffix を O(N) で分離した上で unified diff を作り、同一ファイルに対する複数 diff ブロックは 1 件の `FileChange` に統合する）。ツール完了時の `content` に画像ブロック（スクリーンショット等）が含まれる場合は `rawContentBlocks` として渡し、画像表示とギャラリー登録につなげる。
-  - 承認リクエストは、コマンド・ファイル編集・MCP ツールに `availableDecisions: ["accept", "acceptForSession", "decline"]` を付ける（それ以外のツールは `accept` / `decline`）。`agy` 1.5.25 以降の `_meta.antigravity.autoReview` がある場合は、任意フィールド `autoReview` を `permission_request` と `SessionSummary.pendingPermission` に載せる。
+  - 承認リクエストは、コマンド・ファイル編集・MCP ツールに `availableDecisions: ["accept", "acceptForSession", "decline"]` を付ける（それ以外のツールと、セッション中許可の対象外のファイル編集は `accept` / `decline`。対象は「制約」の節）。`agy` 1.5.25 以降の `_meta.antigravity.autoReview` がある場合は、任意フィールド `autoReview` を `permission_request` と `SessionSummary.pendingPermission` に載せる。
   - 拒否・キャンセル時は `tool_result`（`permissionOutcome: "rejected"`）を出す。`agy` は拒否後に何も言わずターンを終えるため。
   - モードは Claude と同じ `PermissionMode`（`default` / `acceptEdits` / `auto` / `plan`）に対応づける。
   - 新規セッションでモードの指定がなければ、アカウントに `auto` があるとき `auto` で始める（`agy` CLI の既定に合わせる。ACP のセッション自体は `default` で始まる）。アプリの新規セッション画面も、保存済みの選択がなければ `auto` と、アカウントの既定モデルを初期値にする。
@@ -651,7 +651,7 @@ Google ログインのテストセッションで20秒の `schedule` を設定�
 - プランの利用枠（5 時間 / 週）は Google ログインのときだけ表示する（下記「利用量」）。APIキーではプランの枠がないので、認証方式・`agy` のバージョン・セッションごとのコンテキスト使用量だけを出す。
 - 費用（USD）は出ない。`agy` が金額を返さない。
 - ACP の再生だけでは元の発言時刻を復元できない。照合できたログのユーザー発言・圧縮境界では記録時刻を使う。拒否した編集は「File change failed」と表示される。
-- `agy` の承認は「今回だけ許可」「拒否」の 2 択。「常に許可」は Bridge が受け持つ: 選ぶと、そのセッションの間（および同じセッションを再開したあとも `antigravity-sessions.json` から引き継いで）、安全な単一コマンドは CLI と同様にバイナリ＋サブコマンドのプレフィックス単位（複合コマンド・ラッパー・破壊的コマンドは完全一致）、ファイル編集はすべての編集、MCP ツールはサーバー＋ツール単位で Bridge が `allow_once` で答える。別セッションには引き継がない。
+- `agy` の承認は「今回だけ許可」「拒否」の 2 択。「常に許可」は Bridge が受け持つ: 選ぶと、そのセッションの間（および同じセッションを再開したあとも `antigravity-sessions.json` から引き継いで）、安全な単一コマンドは CLI と同様にバイナリ＋サブコマンドのプレフィックス単位（複合コマンド・ラッパー・破壊的コマンドは完全一致）、ファイル編集はセッションの作業ディレクトリ（プロジェクトまたはワークツリーと、追加したディレクトリ）内の編集、MCP ツールはサーバー＋ツール単位で Bridge が `allow_once` で答える。別セッションには引き継がない。ファイル編集の許可は作業ディレクトリの外（リンクは解決して比べる）、`.git` 配下と `HEAD` という名前のファイル（git が設定やフックに書かれたプログラムを実行し、Bridge 自身も `git status` などを実行するため。`HEAD` は `objects/`・`refs/` と並ぶと、そのディレクトリが `.git` なしでもリポジトリとして扱われる）、`~/.ccpocket`、`~/.gemini` には効かない。これらへの編集は毎回確認し、その承認カードには「セッション中許可」を出さない（[antigravity-permissions.ts](../packages/bridge/src/antigravity-permissions.ts) の `isSessionEditGrantPath`）。
 
 ### アプリ
 

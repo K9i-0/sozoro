@@ -104,6 +104,7 @@ import type {
 } from "./antigravity-store.js";
 import {
   extractAntigravityCommandGrantKey,
+  isSessionEditGrantPath,
   type AntigravityPermissionRequestedEvent,
 } from "./antigravity-permissions.js";
 export { extractAntigravityCommandGrantKey } from "./antigravity-permissions.js";
@@ -361,7 +362,10 @@ interface PendingPermission {
   toolName: string;
   input: Record<string, unknown>;
   options: Array<{ optionId: string; kind: string }>;
-  /** What "always allow" would cover: every edit, this command key, or this MCP tool. */
+  /**
+   * What "always allow" would cover: edits in the session's working
+   * directories, this command key, or this MCP tool.
+   */
   sessionGrant?:
     | { kind: "edit" }
     | { kind: "execute"; commandKey: string }
@@ -486,6 +490,28 @@ function normalizeArtifactPath(path: string, cwd: string): string {
 
 export function fileChangesFromContent(content: unknown, cwd = ""): FileChange[] {
   return acpFileChangesFromContent(content, cwd, normalizeArtifactPath);
+}
+
+/** The `rawInput` fields in which `agy`'s edit tools name the file they write. */
+const EDIT_PATH_KEYS = ["Path", "TargetFile", "AbsolutePath", "path", "file_path"];
+
+/** Every file an edit request names: in its diffs, its locations and its input. */
+function editRequestPaths(
+  toolCall: Record<string, unknown>,
+  rawInput: Record<string, unknown>,
+): string[] {
+  const paths = new Set<string>();
+  for (const list of [toolCall.content, toolCall.locations]) {
+    for (const item of Array.isArray(list) ? list : []) {
+      const path = isRecord(item) ? stringOr(item.path) : "";
+      if (path) paths.add(path);
+    }
+  }
+  for (const key of EDIT_PATH_KEYS) {
+    const path = stringOr(rawInput[key]);
+    if (path) paths.add(path);
+  }
+  return [...paths];
 }
 
 export interface AcpSessionState extends BaseAcpSessionState {
@@ -1740,8 +1766,8 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
   /**
    * Allows the request and its repeats for the rest of the session: through
    * Antigravity's own `allow_always` when it lists one, otherwise by
-   * remembering the choice here (every file edit, this exact command, or
-   * this MCP tool).
+   * remembering the choice here (file edits in the session's working
+   * directories, this exact command, or this MCP tool).
    */
   approveAlways(toolUseId?: string): boolean {
     if (this.isPendingPlan(toolUseId)) {
@@ -1790,6 +1816,24 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
     if (grant.kind === "edit") return this.allowEditsForSession;
     if (grant.kind === "mcp") return this.allowedMcpTools.has(grant.tool);
     return this.allowedCommands.has(grant.commandKey);
+  }
+
+  /**
+   * The session-wide grant an edit request can use and be answered under:
+   * every file it names is in one of the session's working directories. An
+   * edit that names another file, or none, is asked each time and offers no
+   * "allow for this session" (see isSessionEditGrantPath).
+   */
+  private sessionEditGrant(
+    toolCall: Record<string, unknown>,
+    rawInput: Record<string, unknown>,
+  ): { kind: "edit" } | undefined {
+    const roots = [this.cwd, ...this.additionalDirs];
+    const paths = editRequestPaths(toolCall, rawInput);
+    return paths.length > 0 &&
+      paths.every((path) => isSessionEditGrantPath(path, roots))
+      ? { kind: "edit" }
+      : undefined;
   }
 
   reject(toolUseId?: string, message?: string): boolean {
@@ -3154,7 +3198,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       : mcp
         ? { kind: "mcp", tool: mcp.key }
         : kind === "edit"
-          ? { kind: "edit" }
+          ? this.sessionEditGrant(toolCall, rawInput)
           : kind === "execute" && commandKey
             ? { kind: "execute", commandKey }
             : undefined;
@@ -3215,7 +3259,7 @@ export class AntigravityProcess extends EventEmitter<AntigravityProcessEvents> {
       kind === "edit"
         ? rawContentPath ||
           firstLocation(toolCall) ||
-          firstString(rawInput, ["Path", "TargetFile", "AbsolutePath", "path", "file_path"]) ||
+          firstString(rawInput, EDIT_PATH_KEYS) ||
           undefined
         : kind === "read"
           ? firstString(rawInput, ["Path", "AbsolutePath", "path", "file_path"]) ||

@@ -1,8 +1,23 @@
 import { randomUUID } from "node:crypto";
+import { lstatSync, readlinkSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, join, normalize } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  normalize,
+  relative,
+  sep,
+} from "node:path";
 import type { AutoReviewMetadata, PermissionMode } from "./parser.js";
+import { isPathWithinAllowedDirectory } from "./path-utils.js";
+import {
+  bridgeDataDir,
+  canonicalPath,
+  isWithinDirectory,
+} from "./worktree-hook-trust.js";
 
 /**
  * Antigravity shared permission rules (`~/.gemini/config/config.json`) and
@@ -88,9 +103,75 @@ export interface AntigravityPermissionCandidates {
 /**
  * Shell metacharacters/expansions that disable prefix generalization so an
  * approval cannot silently cover chained, piped, or substituted commands.
+ * They count wherever they appear, quoted or not: `$` and `!` (history
+ * expansion) stay live inside double quotes, zsh reads a quote character
+ * inside `$[...]` or `${...}` as literal text, and a terminal reads control
+ * characters (tab included) as keys.
  */
-const UNSAFE_PREFIX_SHELL_SYNTAX =
-  /&&|\|\||[;|&<>`\n\r]|\$\(|\$[A-Za-z_{?*@#!-]|\{[^{}]*,[^{}]*\}/;
+const UNSAFE_PREFIX_SHELL_SYNTAX = /[;|&<>`$!\p{Cc}]|\{[^{}]*,[^{}]*\}/u;
+
+/**
+ * True when a parenthesis, or whitespace other than a plain space, appears
+ * outside quotes, or when a quote is left open. zsh (the default shell on
+ * macOS) runs code from `=(cmd)` process substitution and from glob
+ * qualifiers such as `*(e:'cmd':)` or `file(+cmd)`; an escaped parenthesis
+ * counts too. Quoted parentheses (`git commit -m "feat(x): y"`) are literal
+ * in every shell. Following quotes this simply is sound only because the
+ * pattern above already rejects every construct in which a shell reads a
+ * quote character differently (`$[...]`, `${...}`, `$'...'`, backticks,
+ * history expansion, here-documents).
+ */
+function hasUnquotedShellSyntax(command: string): boolean {
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+    } else if (quote === '"') {
+      if (ch === "\\") i++;
+      else if (ch === '"') quote = null;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else {
+      // A backslash makes the next character literal; that character is checked.
+      const c = ch === "\\" ? (command[++i] ?? "") : ch;
+      if (c === "(" || c === ")" || (c !== " " && /\s/.test(c))) return true;
+    }
+  }
+  return quote !== null;
+}
+
+function hasUnsafePrefixShellSyntax(command: string): boolean {
+  return UNSAFE_PREFIX_SHELL_SYNTAX.test(command) || hasUnquotedShellSyntax(command);
+}
+
+/**
+ * A word that may be part of a remembered prefix: written without quotes,
+ * escapes, or pattern characters, so that the shell runs the very words the
+ * Bridge compares. `'git -C sub/dir' status` is one program name to the shell
+ * (a file in the working directory) yet reads like `git -C sub/dir status`
+ * once unquoted, and `\rm` or `/bin/r?` run `rm` without spelling it. A `~`
+ * may only lead the word (`~/bin/tool`). On Windows a backslash separates
+ * path segments and is not an escape character.
+ */
+const PLAIN_PREFIX_WORD =
+  sep === "\\"
+    ? /^~?[\p{L}\p{M}\p{N}_.:@+\/\\-]+$/u
+    : /^~?[\p{L}\p{M}\p{N}_.:@+\/-]+$/u;
+
+/** True when the command text begins with exactly these words, none of them quoted. */
+function startsWithWords(command: string, words: string[]): boolean {
+  const written = command.split(/ +/, words.length);
+  return words.every((word, i) => word === written[i]);
+}
+
+/** True when the command text begins with exactly these words, each written plainly. */
+function startsWithPlainWords(command: string, words: string[]): boolean {
+  return (
+    startsWithWords(command, words) &&
+    words.every((word) => PLAIN_PREFIX_WORD.test(word))
+  );
+}
 
 /** Wrapper or interpreter binaries that execute arbitrary payloads. */
 const WRAPPER_BINARIES = new Set([
@@ -114,6 +195,16 @@ const WRAPPER_BINARIES = new Set([
   "perl",
   "php",
   "osascript",
+  // Shell words that run whatever command follows them.
+  "command",
+  "builtin",
+  "noglob",
+  "nocorrect",
+  "time",
+  "repeat",
+  "coproc",
+  "emulate",
+  "-",
 ]);
 
 /** Shell/runtime binaries that may only generalize when given an explicit script path. */
@@ -224,22 +315,35 @@ export function extractAntigravityCommandGrantKey(rawCommand: string): string {
   const trimmed = rawCommand.trim();
   if (!trimmed) return "";
   const exact = `exact:${trimmed}`;
-  if (UNSAFE_PREFIX_SHELL_SYNTAX.test(trimmed)) return exact;
+  if (hasUnsafePrefixShellSyntax(trimmed)) return exact;
+  // `trim()` also drops whitespace that a shell keeps as part of a word.
+  if (trimmed !== rawCommand.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "")) {
+    return exact;
+  }
 
   const tokens = tokenizeSimpleCommand(trimmed);
   if (!tokens || tokens.length < 2) return exact;
+  // The remembered prefix is the first `count` words, and only if the command
+  // spells them plainly; anything else stays exact-match.
+  const prefix = (count: number): string => {
+    const words = tokens.slice(0, count);
+    return startsWithPlainWords(trimmed, words)
+      ? `prefix:${words.join(" ")}`
+      : exact;
+  };
 
   const first = tokens[0];
   // Inline env assignments (`FOO=bar cmd`) stay exact-match.
   if (first.includes("=")) return exact;
-  const bin = basename(first);
+  // Lowercased: on a case-insensitive file system `RM` runs `rm`.
+  const bin = basename(first).toLowerCase();
   if (WRAPPER_BINARIES.has(bin) || EXACT_ONLY_BINARIES.has(bin)) return exact;
 
   if (SCRIPT_RUNNERS.has(bin)) {
     const script = tokens[1];
     // Inline `-c` / `-e` flags stay exact-match; explicit script paths generalize.
     if (!script || script.startsWith("-")) return exact;
-    return `prefix:${first} ${script}`;
+    return prefix(2);
   }
 
   // `git -C <dir> <subcmd> ...` keeps the target directory in the prefix.
@@ -247,7 +351,7 @@ export function extractAntigravityCommandGrantKey(rawCommand: string): string {
     const dir = tokens[2];
     const subcmd = tokens[3];
     if (!dir || !subcmd || subcmd.startsWith("-")) return exact;
-    return `prefix:${first} -C ${dir} ${subcmd}`;
+    return prefix(4);
   }
 
   const second = tokens[1];
@@ -257,11 +361,129 @@ export function extractAntigravityCommandGrantKey(rawCommand: string): string {
   if (nested?.has(second)) {
     const third = tokens[2];
     if (third && !third.startsWith("-")) {
-      return `prefix:${first} ${second} ${third}`;
+      return prefix(3);
     }
   }
 
-  return `prefix:${first} ${second}`;
+  return prefix(2);
+}
+
+/**
+ * Whether [path] names git's own data: a `.git` directory or file, anything
+ * in one, or a `HEAD` file. With `objects/` and `refs/` beside it, git takes
+ * a directory that holds a `HEAD` for a repository and reads the `config`
+ * there, `.git` or not. Names are compared the way git itself guards `.git`
+ * (`core.protectNTFS`, `core.protectHFS`): without case, without the
+ * characters HFS+ ignores, without a stream suffix or trailing dots and
+ * spaces, and as the short name `git~1`.
+ */
+function isGitDataPath(path: string): boolean {
+  const names = path
+    .split(/[\\/]/)
+    .map((name) =>
+      name
+        .toLowerCase()
+        .replace(/[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g, "")
+        .replace(/:.*$/, "")
+        .replace(/[. ]+$/, ""),
+    )
+    .filter((name) => name.length > 0);
+  return (
+    names.some((name) => name === ".git" || /^git~\d+$/.test(name)) ||
+    names.at(-1) === "head"
+  );
+}
+
+/**
+ * Where a write to the path [names] below the directory [root] ends up once
+ * the links on the way are followed, or undefined when that is outside
+ * [root] or cannot be told. [root] itself has no link in it. Only names
+ * inside [root] are looked at: a link is read, never followed to the place
+ * it points to, so a link to a network or automounted directory costs
+ * nothing here.
+ */
+function resolveInside(root: string, names: readonly string[]): string | undefined {
+  const pending = [...names];
+  let current = root;
+  for (let links = 0; pending.length > 0; ) {
+    const name = pending.shift() as string;
+    if (name === "..") {
+      if (current === root) return undefined;
+      current = dirname(current);
+      continue;
+    }
+    const next = join(current, name);
+    let link: string | undefined;
+    try {
+      if (lstatSync(next).isSymbolicLink()) link = readlinkSync(next);
+    } catch (err) {
+      const { code } = err as NodeJS.ErrnoException;
+      if (code !== "ENOENT" && code !== "ENOTDIR") return undefined;
+      // Not there yet: the rest of the path is new.
+      return pending.includes("..") ? undefined : join(next, ...pending);
+    }
+    if (link === undefined) {
+      current = next;
+      continue;
+    }
+    if (++links > 40) return undefined;
+    if (isAbsolute(link)) {
+      // Followed only when it is spelled as a place in the directory.
+      if (link !== root && !link.startsWith(root + sep)) return undefined;
+      pending.unshift(...pathNames(link.slice(root.length)));
+      current = root;
+    } else {
+      pending.unshift(...pathNames(link));
+    }
+  }
+  return current;
+}
+
+/** The names a path consists of. A backslash separates them on Windows only. */
+function pathNames(path: string): string[] {
+  return path
+    .split(sep === "\\" ? /[\\/]/ : "/")
+    .filter((name) => name.length > 0 && name !== ".");
+}
+
+/**
+ * Whether a session-wide approval of file edits covers a write to [filePath].
+ *
+ * It covers the files of the session's working directories [roots], which an
+ * agent in an edit-accepting mode changes without asking, and nothing else.
+ * Not covered, so that the user is asked each time:
+ * - a path that is not spelled as a file in one of [roots] (as the session
+ *   names the directory or as the filesystem does), a relative path and a
+ *   path with `..`. Such a path is not looked up at all;
+ * - a path on which a link leads out of the directory;
+ * - git's own data, anywhere (see isGitDataPath): git runs the programs its
+ *   configuration and hooks name, and the Bridge runs git by itself
+ *   (`git status` when a session screen opens and after every turn);
+ * - the Bridge's and Antigravity's own data, which hold approvals.
+ */
+export function isSessionEditGrantPath(
+  filePath: string,
+  roots: readonly string[],
+  home = homedir(),
+): boolean {
+  if (!isAbsolute(filePath) || filePath.split(/[\\/]/).includes("..")) return false;
+  if (isGitDataPath(filePath)) return false;
+  const ownData = [bridgeDataDir(home), join(home, ".gemini")];
+  return roots.some((root) => {
+    if (!root) return false;
+    const dir = canonicalPath(root);
+    const spelling = [root, dir].find((name) =>
+      isPathWithinAllowedDirectory(filePath, name),
+    );
+    if (spelling === undefined) return false;
+    const target = resolveInside(dir, pathNames(relative(spelling, filePath)));
+    return (
+      target !== undefined &&
+      target !== dir &&
+      !isGitDataPath(target) &&
+      !ownData.some((data) => isWithinDirectory(target, data))
+    );
+  });
 }
 
 export function parseAntigravityPermissionRule(
@@ -442,7 +664,7 @@ export function buildAntigravityPermissionCandidates(
       };
     }
     const alternatives = [exactRule];
-    if (!UNSAFE_PREFIX_SHELL_SYNTAX.test(trimmed)) {
+    if (!hasUnsafePrefixShellSyntax(trimmed)) {
       const tokens = tokenizeSimpleCommand(trimmed);
       if (tokens && tokens.length >= 2) {
         const first = tokens[0];
@@ -451,7 +673,8 @@ export function buildAntigravityPermissionCandidates(
         if (
           INTERPRETER_SCRIPT_CANDIDATES.has(bin) &&
           second &&
-          !second.startsWith("-")
+          !second.startsWith("-") &&
+          startsWithPlainWords(trimmed, [first, second])
         ) {
           alternatives.push(`command(${first} ${second})`);
         }
@@ -522,7 +745,7 @@ function commandTokensMatchPrefix(command: string, prefix: string): boolean {
   const pref = prefix.trim();
   if (!cmd || !pref) return false;
   if (cmd === pref) return true;
-  if (UNSAFE_PREFIX_SHELL_SYNTAX.test(cmd)) return false;
+  if (hasUnsafePrefixShellSyntax(cmd)) return false;
   const cmdTokens = tokenizeSimpleCommand(cmd);
   const prefTokens = tokenizeSimpleCommand(pref);
   if (!cmdTokens || !prefTokens || prefTokens.length > cmdTokens.length) {
@@ -531,7 +754,8 @@ function commandTokensMatchPrefix(command: string, prefix: string): boolean {
   for (let i = 0; i < prefTokens.length; i++) {
     if (cmdTokens[i] !== prefTokens[i]) return false;
   }
-  return true;
+  // The words must also be spelled that way, not produced by removing quotes.
+  return startsWithWords(cmd, prefTokens);
 }
 
 function regexCommandMatches(command: string, pattern: string): boolean {

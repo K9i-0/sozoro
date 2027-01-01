@@ -1578,6 +1578,15 @@ describe("AntigravityProcess always allow", () => {
     kind: "execute",
     rawInput: { CommandLine },
   });
+  // As recorded from agy: `write_file` names its file in three places.
+  const edit = (toolCallId: string, path: string): Json => ({
+    toolCallId,
+    name: "write_file",
+    kind: "edit",
+    locations: [{ path }],
+    rawInput: { Content: "x", Path: path },
+    content: [{ type: "diff", path, newText: "x" }],
+  });
 
   it("remembers a command for the session and answers its repeats itself", async () => {
     const { proc, transport, messages } = await startSession();
@@ -1680,6 +1689,64 @@ describe("AntigravityProcess always allow", () => {
     expect(ofType(messages, "permission_request")).toHaveLength(3);
   });
 
+  it("does not let a session grant cover zsh process substitution or glob qualifiers", async () => {
+    const { proc, transport, messages } = await startSession();
+    proc.sendInput("show the diff");
+    ask(transport, "1", run("t1", "git diff HEAD~1"));
+    expect(proc.approveAlways("t1")).toBe(true);
+
+    // zsh runs the embedded commands; each one has to reach the user.
+    ask(transport, "2", run("t2", "git diff =(touch /tmp/marker)"));
+    ask(transport, "3", run("t3", "git diff *(e:'touch /tmp/marker':)"));
+    expect(ofType(messages, "permission_request")).toHaveLength(3);
+    expect(transport.written.some((m) => m.id === "2" || m.id === "3")).toBe(false);
+
+    // The plain form is still covered.
+    ask(transport, "4", run("t4", "git diff --stat HEAD~2"));
+    expect(transport.written.at(-1)).toMatchObject({
+      id: "4",
+      result: { outcome: { optionId: "allow" } },
+    });
+    expect(ofType(messages, "permission_request")).toHaveLength(3);
+  });
+
+  it("does not let a session grant cover commands that hide shell syntax behind `$` or quoting", async () => {
+    const { proc, transport, messages } = await startSession();
+    proc.sendInput("show the diff");
+    ask(transport, "1", run("t1", "git diff HEAD~1"));
+    expect(proc.approveAlways("t1")).toBe(true);
+    ask(transport, "2", run("t2", "git -C packages/bridge status"));
+    expect(proc.approveAlways("t2")).toBe(true);
+
+    const hidden = [
+      // a quote that zsh reads as a literal character inside $[...]
+      "git diff $[##'] *(e:\"touch /tmp/marker\":) \\'",
+      "git diff $[##'] =(touch /tmp/marker) \\'",
+      // the value of a variable used as a pattern
+      "git diff $~PWD",
+      // one quoted word that names a file in the working directory
+      "'git -C packages/bridge' status",
+    ];
+    hidden.forEach((command, i) => {
+      ask(transport, `h${i}`, run(`h${i}`, command));
+    });
+    expect(
+      ofType(messages, "permission_request").map((m) => m.input.command),
+    ).toEqual(["git diff HEAD~1", "git -C packages/bridge status", ...hidden]);
+    expect(
+      transport.written.some((m) => typeof m.id === "string" && m.id.startsWith("h")),
+    ).toBe(false);
+
+    // The plain forms are still covered.
+    ask(transport, "7", run("t7", "git diff --stat HEAD~2"));
+    ask(transport, "8", run("t8", "git -C packages/bridge status --short"));
+    expect(transport.written.slice(-2)).toMatchObject([
+      { id: "7", result: { outcome: { optionId: "allow" } } },
+      { id: "8", result: { outcome: { optionId: "allow" } } },
+    ]);
+    expect(ofType(messages, "permission_request")).toHaveLength(2 + hidden.length);
+  });
+
   it("restores previously granted commands, edits, and MCP tools on resume", async () => {
     const { proc, transport, messages } = await startSession(
       { "session/load": SESSION },
@@ -1694,7 +1761,7 @@ describe("AntigravityProcess always allow", () => {
     );
     proc.sendInput("continue");
     ask(transport, "1", run("c1", "dart format apps/mobile/lib/main.dart"));
-    ask(transport, "2", { toolCallId: "e1", kind: "edit" });
+    ask(transport, "2", edit("e1", "/workspace/lib/main.dart"));
     ask(transport, "3", {
       toolCallId: "m1",
       name: "call_mcp_tool",
@@ -1707,21 +1774,121 @@ describe("AntigravityProcess always allow", () => {
       { id: "2", result: { outcome: { optionId: "allow" } } },
       { id: "3", result: { outcome: { optionId: "allow" } } },
     ]);
+    // The restored edit grant reaches no further than a new one.
+    ask(transport, "4", edit("e2", "/workspace/.git/config"));
+    ask(transport, "5", edit("e3", "/home/u/.ssh/authorized_keys"));
+    expect(
+      ofType(messages, "permission_request").map((m) => m.toolUseId),
+    ).toEqual(["e2", "e3"]);
   });
 
-  it("allows every later file edit once edits were allowed for the session", async () => {
-    const { proc, transport, messages } = await startSession();
+  it("allows later file edits in the working directories once edits were allowed for the session", async () => {
+    const { proc, transport, messages } = await startSession(
+      {},
+      { additionalDirectories: ["/extra/shared"] },
+    );
     proc.sendInput("go");
-    ask(transport, "1", { toolCallId: "e1", kind: "edit" });
-    ask(transport, "2", { toolCallId: "e2", kind: "edit" });
+    ask(transport, "1", edit("e1", "/workspace/README.md"));
+    ask(transport, "2", edit("e2", "/workspace/src/util.ts"));
+    expect(ofType(messages, "permission_request")[0].input.availableDecisions).toEqual([
+      "accept",
+      "acceptForSession",
+      "decline",
+    ]);
     expect(proc.approveAlways("e1")).toBe(true);
     // The edit that was already waiting is settled with it.
     expect(proc.getPendingPermissions()).toHaveLength(0);
-    ask(transport, "3", { toolCallId: "e3", kind: "edit" });
+    ask(transport, "3", edit("e3", "/workspace/new/dir/file.ts"));
+    // A directory added to the session is one of its working directories.
+    ask(transport, "4", edit("e4", "/extra/shared/notes.md"));
+    expect(transport.written.slice(-2)).toMatchObject([
+      { id: "3", result: { outcome: { optionId: "allow" } } },
+      { id: "4", result: { outcome: { optionId: "allow" } } },
+    ]);
     expect(ofType(messages, "permission_request")).toHaveLength(2);
     // Commands are a separate grant.
-    ask(transport, "4", run("t1", "ls"));
+    ask(transport, "5", run("t1", "ls"));
     expect(ofType(messages, "permission_request")).toHaveLength(3);
+  });
+
+  it("keeps asking for edits the session grant does not reach", async () => {
+    const { proc, transport, messages } = await startSession();
+    const grants: unknown[] = [];
+    proc.on("permission_grants", (g) => grants.push(g));
+    proc.sendInput("go");
+    ask(transport, "1", edit("e1", "/workspace/README.md"));
+    expect(proc.approveAlways("e1")).toBe(true);
+    expect(grants).toEqual([{ allowEdits: true }]);
+
+    const asked: Array<[string, Json]> = [
+      // Outside the working directories.
+      ["o1", edit("o1", "/home/u/.ssh/authorized_keys")],
+      ["o2", edit("o2", "/home/u/.zshrc")],
+      ["o3", edit("o3", "/workspace-other/file.ts")],
+      ["o4", edit("o4", "/workspace/../etc/hosts")],
+      ["o5", edit("o5", "notes.md")],
+      // git's own data, which git and the Bridge's git calls act on.
+      ["g1", edit("g1", "/workspace/.git/config")],
+      ["g2", edit("g2", "/workspace/.git/hooks/pre-commit")],
+      ["g3", edit("g3", "/workspace/sub/.git/config")],
+      ["g4", edit("g4", "/workspace/.GIT/config")],
+      ["g5", edit("g5", "/workspace/.git")],
+      ["g6", edit("g6", "/workspace/HEAD")],
+      // No file named, or the places that name it disagree.
+      ["n1", { toolCallId: "n1", kind: "edit", title: "File a.txt" }],
+      [
+        "n2",
+        {
+          ...edit("n2", "/workspace/a.txt"),
+          rawInput: { Content: "x", Path: "/home/u/.zshrc" },
+        },
+      ],
+      [
+        "n3",
+        {
+          ...edit("n3", "/workspace/a.txt"),
+          locations: [{ path: "/workspace/a.txt" }, { path: "/workspace/.git/config" }],
+        },
+      ],
+    ];
+    for (const [id, toolCall] of asked) {
+      const before = ofType(messages, "permission_request").length;
+      ask(transport, id, toolCall);
+      const requests = ofType(messages, "permission_request");
+      expect(requests.length, id).toBe(before + 1);
+      // No "for this session" on a request the grant would not cover.
+      expect(requests.at(-1)?.input.availableDecisions, id).toEqual(["accept", "decline"]);
+      expect(proc.reject(id)).toBe(true);
+    }
+    // An edit in the project is still answered here.
+    ask(transport, "last", edit("e9", "/workspace/src/util.ts"));
+    expect(transport.written.at(-1)).toMatchObject({
+      id: "last",
+      result: { outcome: { optionId: "allow" } },
+    });
+  });
+
+  it("grants nothing when an edit outside the working directories is allowed for the session", async () => {
+    const { proc, transport, messages } = await startSession();
+    const grants: unknown[] = [];
+    proc.on("permission_grants", (g) => grants.push(g));
+    proc.sendInput("go");
+    ask(transport, "1", edit("o1", "/home/u/notes.md"));
+    // An older app may still send "always": it counts as this one request.
+    expect(proc.approveAlways("o1")).toBe(true);
+    expect(transport.written.at(-1)).toMatchObject({
+      id: "1",
+      result: { outcome: { optionId: "allow" } },
+    });
+    expect(ofType(messages, "tool_result").at(-1)).toMatchObject({
+      permissionOutcome: "approved",
+    });
+    expect(grants).toEqual([]);
+    ask(transport, "2", edit("o2", "/home/u/notes.md"));
+    ask(transport, "3", edit("e1", "/workspace/README.md"));
+    expect(
+      ofType(messages, "permission_request").map((m) => m.toolUseId),
+    ).toEqual(["o1", "o2", "e1"]);
   });
 });
 
