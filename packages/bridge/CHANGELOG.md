@@ -2,6 +2,25 @@
 
 All notable changes to `sozoro-bridge` (formerly `@ccpocket/bridge`) will be documented in this file.
 
+## [1.179.0] - 2027-01-01
+
+### Added
+
+- Pair a device with a one-time QR code. For external connection links, approve the device using the code shown in Sozoro.
+- Review cross-project worker launches and proposed worker policy changes in the app. Saved launch permissions apply only in the approved direction and can be revoked in settings.
+- Review Claude project settings before loading them. Untrusted projects can start with restricted settings.
+
+### Changed
+
+- Pairing links omit the long-lived API key. Older clients can still connect with a manually entered key.
+- Cross-project worker launches and policy updates require a client capable of displaying the review request.
+
+### Fixed
+
+- Restrict Antigravity session approvals to eligible commands and edits in the workspace.
+- Isolate commit-message generation, harden executable lookup on Windows, and restrict terminal query replies.
+- Store push notification credentials with owner-only permissions.
+
 ## [1.178.1] - 2027-01-01
 
 ### Fixed
