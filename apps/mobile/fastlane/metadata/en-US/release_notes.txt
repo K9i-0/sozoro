@@ -1,3 +1,6 @@
+• Scroll up to read messages from before context compaction. In Message History, you can edit older messages, rewind, or start a new branch.
+• Long chats open at the latest messages and load earlier ones as you scroll.
+• Reopened chats show cached messages right away. A loading indicator appears when history takes time to arrive.
 • Hand off at the usage limit: Continue in another AI tool and keep the session open.
 • Attach any file: Up to 10 files (512 MB each) to any AI tool.
 • Photos and files sent alone no longer get a question added.

@@ -1,0 +1,3 @@
+• Scroll up to read messages from before context compaction. In Message History, you can edit older messages, rewind, or start a new branch.
+• Long chats open at the latest messages and load earlier ones as you scroll.
+• Reopened chats show cached messages right away. A loading indicator appears when history takes time to arrive.
