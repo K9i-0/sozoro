@@ -1127,7 +1127,7 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
         pagesOlderHistory &&
         entries.isNotEmpty &&
         (_pastEntriesMoved ||
-            !olderHistory.isEmpty ||
+            (!olderHistory.isEmpty && !_pastEntriesCached) ||
             olderHistoryAvailable &&
                 !_pastEntriesCached &&
                 entries.length > _pastEntryCount)) {
@@ -1135,6 +1135,19 @@ class ChatSessionCubit extends Cubit<ChatSessionState> {
       // them and the live ones. Scrolling up loads them in order.
       _pastHistorySkipped = true;
     } else if (originalMsg is PastHistoryMessage) {
+      // Pages fetched before validation belong to the cached boundary.
+      // A rewind can move that boundary and make those pages overlap.
+      if (_pastEntriesCached &&
+          (entries.isEmpty ||
+              entriesToPrepend.isEmpty ||
+              !_entriesEquivalent(
+                entries.first,
+                entriesToPrepend.first,
+                allowWeakMatch: true,
+              ))) {
+        olderHistory = const OlderHistory();
+        _olderHistoryPager.reset();
+      }
       final liveEntries = entries.skip(_pastEntryCount).toList();
       _pastEntryCount = entriesToPrepend.length;
       _pastEntriesCached = false;

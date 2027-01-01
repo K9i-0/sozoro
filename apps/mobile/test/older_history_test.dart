@@ -561,6 +561,20 @@ void main() {
       expect(latest(), _range(800, 1010));
     });
 
+    test(
+      'validates cached history even after paging before the reply',
+      () async {
+        open(_rows(1001));
+        await receive([_past(_rows(1000)), _history(1000, 1001)]);
+        await reenter();
+        await loadOlder();
+        expect(older(), _range(600, 800));
+        await receive([_past(_rows(900)), _history(900, 901)]);
+        expect(latest(), [..._range(700, 901), 1000]);
+        expect(older(), isEmpty);
+      },
+    );
+
     test('removes what another device has rewound', () async {
       open(_rows(1000));
       await receive([_past(_rows(1000)), _history(1000, 1001)]);
