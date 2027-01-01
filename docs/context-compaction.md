@@ -230,6 +230,14 @@ disk. These paths use existing protocol messages.
   clears both.
 - The cache lives in memory and belongs to a session id. After a restart of
   the app or the Bridge, the first opening loads the chat again.
+- When the last observer leaves, the history enters an in-memory LRU cache
+  (50 sessions, an estimated 64 MiB total and 8 MiB per session). Background
+  traffic does not refresh recency. Estimates cover major payloads such as
+  text and tool inputs, not actual heap usage. Open timelines are separate
+  because delta delivery needs their contents. There is no time limit.
+- Memory pressure drops all unobserved histories. Eviction clears both parts
+  and the sync cursor, preserving session metadata and explorer state. Live
+  updates cannot repopulate a partial history before a full reload.
 - `historyLoaded` tells an empty chat from one whose messages are on their
   way. Until it is set, an empty chat shows a loading indicator (after 250 ms)
   and does not offer to start from an issue or PR.

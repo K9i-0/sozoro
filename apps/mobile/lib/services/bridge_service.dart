@@ -572,7 +572,10 @@ class BridgeService implements BridgeServiceBase {
     }
   }
 
+  void handleMemoryPressure() => _runtimeStore.handleMemoryPressure();
+
   void retainSessionHistory(String sessionId) {
+    _runtimeStore.setObserved(sessionId, true);
     _historyObservers.update(
       sessionId,
       (count) => count + 1,
@@ -584,6 +587,7 @@ class BridgeService implements BridgeServiceBase {
     final count = _historyObservers[sessionId] ?? 0;
     if (count <= 1) {
       _historyObservers.remove(sessionId);
+      _runtimeStore.setObserved(sessionId, false);
     } else {
       _historyObservers[sessionId] = count - 1;
     }

@@ -3,6 +3,106 @@ import 'package:ccpocket/services/session_runtime_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('inactive history cache', () {
+    const input = UserInputMessage(text: 'hi');
+    const history = HistoryMessage(messages: [input]);
+    test('default limits hold across hundreds of chats', () {
+      final store = SessionRuntimeStore();
+      for (var i = 0; i < 500; i++) {
+        store.applyServerMessage('$i', history);
+      }
+      int retained() => store.sessionIds.where(store.isHistoryLoaded).length;
+      expect(retained(), 50);
+      expect(store.messages('450'), [input]);
+      expect(store.messages('449'), isEmpty);
+      final large = UserInputMessage(text: 'x' * (1024 * 1024));
+      for (var i = 0; i < 50; i++) {
+        store.applyServerMessage('large$i', HistoryMessage(messages: [large]));
+      }
+      expect(retained(), 31);
+      store.handleMemoryPressure();
+      expect(retained(), 0);
+    });
+
+    test('viewing promotes a session but live traffic does not', () {
+      final store = SessionRuntimeStore(maxCachedSessions: 2);
+      for (final id in ['a', 'b']) {
+        store.applyServerMessage(id, history);
+      }
+      store.setObserved('a', true);
+      store.setObserved('a', false);
+      store.applyServerMessage('b', input);
+      store.applyServerMessage('c', history);
+      expect(store.messages('b'), isEmpty);
+      expect(store.messages('a'), [input]);
+      expect(store.messages('c'), [input]);
+    });
+
+    test('byte budget evicts the oldest and refunds removed entries', () {
+      final store = SessionRuntimeStore(maxCacheBytes: 2000);
+      for (final id in ['a', 'b', 'c']) {
+        store.applyServerMessage(id, history);
+      }
+      expect(store.messages('a'), isEmpty);
+      store.clearSession('b');
+      store.applyServerMessage('d', history);
+      expect(store.messages('c'), [input]);
+      expect(store.messages('d'), [input]);
+    });
+
+    test('oversized past history cannot be replaced by a live suffix', () {
+      final store = SessionRuntimeStore(maxSessionBytes: 2048);
+      store.applyServerMessage(
+        'a',
+        PastHistoryMessage(
+          claudeSessionId: 'x',
+          messages: [
+            PastMessage(
+              role: 'assistant',
+              content: [
+                ToolUseContent(
+                  id: 'id',
+                  name: 'edit',
+                  input: {'content': 'x' * 2000},
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      store.applyServerMessage('a', history);
+      expect(store.pastHistory('a'), isNull);
+      expect(store.isHistoryLoaded('a'), isFalse);
+      store.setObserved('a', true);
+      store.applyServerMessage('a', input, historySeq: 12);
+      expect(store.messages('a'), isEmpty);
+      store.applyServerMessage('a', history);
+      expect(store.messages('a'), [input]);
+      store.applyServerMessage(
+        'a',
+        ToolResultMessage(toolUseId: 'id', content: 'x' * 2000),
+      );
+      expect(store.messages('a'), hasLength(2));
+      store.setObserved('a', false);
+      expect(store.messages('a'), isEmpty);
+    });
+
+    test('memory pressure preserves open chats and non-history state', () {
+      final store = SessionRuntimeStore();
+      store.setExplorerHistory('a', currentPath: '/tmp', recentPeekedFiles: []);
+      store.applyServerMessage('a', history);
+      store.applyServerMessage('a', input, historySeq: 1);
+      expect(store.cachedHistorySeq('a'), 1);
+      store.setObserved('b', true);
+      store.applyServerMessage('b', history);
+      store.handleMemoryPressure();
+      expect(store.messages('b'), [input]);
+      expect(store.messages('a'), isEmpty);
+      expect(store.cachedHistorySeq('a'), 0);
+      expect(store.getExplorerHistory('a').currentPath, '/tmp');
+    });
+  });
+
   group('SessionRuntimeStore', () {
     test(
       'keeps the usage of a conversation that is resumed as a new session',
