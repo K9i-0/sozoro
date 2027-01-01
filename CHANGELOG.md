@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.261.0] - 2027-01-01
+
+### Added
+
+- Scroll up in chat to read messages from before context compaction. Message History can also load older turns for editing, rewinding, or forking (#443).
+
+### Changed
+
+- Long conversations open on the newest messages and load earlier pages on demand. The app keeps a limited number of pages in memory and preserves your reading position as pages change.
+
 ## [1.260.0] - 2027-01-01
 
 ### Added
