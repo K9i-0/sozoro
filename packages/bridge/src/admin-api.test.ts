@@ -285,6 +285,8 @@ describe("handleAdminRequest", () => {
       { whenIdle: true, maxWaitMinutes: 0 },
       { whenIdle: true, maxWaitMinutes: "30" },
       { whenIdle: true, maxWaitMinutes: 1e9 },
+      { whenIdel: true },
+      [],
       null,
     ]) {
       expect((await call("POST", "/admin/restart", invalid)).status).toBe(400);

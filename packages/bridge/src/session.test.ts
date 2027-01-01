@@ -1133,6 +1133,7 @@ describe("SessionManager codex path", () => {
       const session = manager.get(id)!;
       const none = { working: 0, waitingForUser: 0, pendingMessages: 0, backgroundTasks: 0 };
       const counts = () => manager.countWork();
+      proc.isRunning = true;
       proc.emit("status", "running");
       expect(counts()).toEqual({ ...none, working: 1 });
       proc.emit("status", "compacting");
@@ -1146,6 +1147,9 @@ describe("SessionManager codex path", () => {
       proc.getPendingPermissions.mockReturnValue([]);
       session.backgroundTasks = [{} as never];
       expect(counts()).toEqual({ ...none, backgroundTasks: 1 });
+      proc.isRunning = false;
+      expect(counts()).toEqual(none);
+      proc.isRunning = true;
       session.backgroundTasks = [];
       session.queuedInput = { itemId: "next", text: "wait", createdAt: new Date().toISOString() };
       expect(counts()).toEqual({ ...none, pendingMessages: 1 });
@@ -1154,7 +1158,6 @@ describe("SessionManager codex path", () => {
       expect(counts()).toEqual({ ...none, pendingMessages: 1 });
       proc.getRecoveryState.mockReturnValue({ phase: "off" });
       // Codex goes on with an active goal between two turns.
-      proc.isRunning = true;
       session.codexGoal = { status: "active" } as never;
       expect(counts()).toEqual({ ...none, working: 1 });
       session.codexGoal = { status: "paused" } as never;

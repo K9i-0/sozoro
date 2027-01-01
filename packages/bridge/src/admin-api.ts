@@ -123,8 +123,10 @@ async function readRestartOptions(
   } catch {
     return null;
   }
-  if (body === null || typeof body !== "object") return null;
-  const { whenIdle = false, maxWaitMinutes } = body as Record<string, unknown>;
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return null;
+  const { whenIdle = false, maxWaitMinutes, ...unknown } = body as Record<string, unknown>;
+  // A mistyped option must not restart the Bridge at once.
+  if (Object.keys(unknown).length > 0) return null;
   if (typeof whenIdle !== "boolean") return null;
   if (maxWaitMinutes === undefined) return { whenIdle };
   if (

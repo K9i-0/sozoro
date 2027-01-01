@@ -2078,7 +2078,8 @@ export class SessionManager {
           session.process.getRecoveryState().phase === "waiting")
       ) {
         counts.pendingMessages++;
-      } else if (session.backgroundTasks?.length) {
+      } else if (session.backgroundTasks?.length && session.process.isRunning) {
+        // The list stays when the process ends, but its tasks do not.
         counts.backgroundTasks++;
       }
     }

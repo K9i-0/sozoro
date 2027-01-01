@@ -151,6 +151,7 @@ export class BotService {
   private turns = new Map<BotRecord, Turn>();
   private runner: WatchRunner;
   private scheduleRunner: ScheduleRunner;
+  private dryRuns = 0;
   private timer?: NodeJS.Timeout;
   private active = false;
   private tickCount = 0;
@@ -224,7 +225,7 @@ export class BotService {
     const queued = [...this.queues].filter(([, turns]) => turns.length > 0);
     const busy = new Set([...this.turns.keys(), ...queued.map(([bot]) => bot)].map(bot => bot.id));
     for (const id of this.calls.keys()) busy.add(id);
-    return busy.size + this.runner.runningCount + this.scheduleRunner.runningCount;
+    return busy.size + this.runner.runningCount + this.scheduleRunner.runningCount + this.dryRuns;
   }
 
   get callsEnabled() { return this.active && process.env.BRIDGE_BOT_CALLS === "1"; }
@@ -935,7 +936,12 @@ export class BotService {
         (this.summaries.get(bot.id) ?? this.agents.get(bot.id))?.stop();
         return {};
       case "dryRunSchedule":
-        return await this.dryRunSchedule(bot, cmd) as unknown as Record<string, unknown>;
+        this.dryRuns++;
+        try {
+          return await this.dryRunSchedule(bot, cmd) as unknown as Record<string, unknown>;
+        } finally {
+          this.dryRuns--;
+        }
       case "propose":
         requireBot(cmd.action.kind !== "project", "invalid_arguments");
         return { operation: this.operationView(this.operations.propose(bot, cmd.action), bot) };

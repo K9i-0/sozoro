@@ -5724,9 +5724,11 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
       send: vi.fn(),
     } as any;
 
-    vi.spyOn(bridge as any, "loadCodexProfiles").mockRejectedValue(
-      new Error("config/read failed"),
-    );
+    vi.spyOn(bridge as any, "loadCodexProfiles").mockImplementation(async () => {
+      await Promise.resolve();
+      expect(bridge.countWork().requests).toBe(1);
+      throw new Error("config/read failed");
+    });
 
     await (bridge as any).handleClientMessage(
       {
@@ -5760,6 +5762,7 @@ describe("BridgeWebSocketServer resume/get_history flow", () => {
         message: expect.stringContaining("config/read failed"),
       }),
     );
+    expect(bridge.countWork().requests).toBe(0);
     expect((bridge as any).sessionManager.get("s-1")).toBeUndefined();
 
     bridge.close();
